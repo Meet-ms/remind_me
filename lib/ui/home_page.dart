@@ -6,13 +6,16 @@ import 'package:material_ui/material_ui.dart';
 import '../models/condition.dart';
 import '../models/reminder.dart';
 import '../services/background_service.dart';
+import '../services/app_log.dart';
 import '../services/evaluation_service.dart';
 import '../services/geofence_service.dart';
 import '../services/notification_service.dart';
 import '../services/permission_service.dart';
 import '../services/reminder_store.dart';
+import '../services/sensor_service.dart';
 import 'condition_editors.dart';
 import 'edit_reminder_page.dart';
+import 'log_page.dart';
 
 class HomePage extends StatefulWidget {
   const HomePage({super.key});
@@ -34,6 +37,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     _serviceSub = MonitorService.onUpdated.listen((_) => _reload());
     _reload().then((_) => _syncRuntime(_reminders));
+    // Builds the list of known networks offered by the Wi-Fi trigger editor.
+    unawaited(SensorService().currentWifiName());
   }
 
   @override
@@ -45,7 +50,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) _reload();
+    if (state == AppLifecycleState.resumed) {
+      _reload();
+      unawaited(SensorService().currentWifiName());
+    }
   }
 
   Future<void> _reload() async {
@@ -91,7 +99,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         ),
       );
     }
-    unawaited(runEvaluationPass().then((_) => _reload()));
+    unawaited(runEvaluationPass(reason: 'ui-sync').then((_) => _reload()));
   }
 
   Future<void> _addOrEdit([Reminder? existing]) async {
@@ -142,6 +150,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   }
 
   Future<void> _delete(Reminder r) async {
+    AppLog.log('ui', 'deleted reminder "${r.title}" (${r.id})');
     await dismissDelivery(r);
     final current = await _store.load();
     current.removeWhere((x) => x.id == r.id);
@@ -151,7 +160,19 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Remind Me')),
+      appBar: AppBar(
+        title: const Text('Remind Me'),
+        actions: [
+          IconButton(
+            tooltip: 'Diagnostic log',
+            icon: const Icon(Icons.bug_report_outlined),
+            onPressed: () => Navigator.push(
+              context,
+              MaterialPageRoute<void>(builder: (_) => const LogPage()),
+            ),
+          ),
+        ],
+      ),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () => _addOrEdit(),
         icon: const Icon(Icons.add),
@@ -226,6 +247,29 @@ class _EmptyState extends StatelessWidget {
   }
 }
 
+/// Asks before a reminder is deleted; true if the user confirms.
+Future<bool> confirmDeleteReminder(BuildContext context, Reminder r) async {
+  final kind = r.delivery == Delivery.alarm ? 'alarm' : 'reminder';
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: Text('Delete $kind?'),
+      content: Text('"${r.title}" will be removed and will no longer trigger.'),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(ctx, false),
+          child: const Text('Cancel'),
+        ),
+        TextButton(
+          onPressed: () => Navigator.pop(ctx, true),
+          child: const Text('Delete'),
+        ),
+      ],
+    ),
+  );
+  return ok ?? false;
+}
+
 class _ReminderCard extends StatelessWidget {
   const _ReminderCard({
     required this.reminder,
@@ -258,6 +302,7 @@ class _ReminderCard extends StatelessWidget {
         child: Icon(Icons.delete, color: theme.colorScheme.onErrorContainer),
       ),
       onDismissed: (_) => onDelete(),
+      confirmDismiss: (_) => confirmDeleteReminder(context, r),
       child: Card(
         child: InkWell(
           borderRadius: BorderRadius.circular(12),
@@ -280,6 +325,15 @@ class _ReminderCard extends StatelessWidget {
                       ),
                     ),
                     Switch(value: r.enabled, onChanged: onToggle),
+                    IconButton(
+                      tooltip: 'Delete',
+                      icon: const Icon(Icons.delete_outline),
+                      onPressed: () async {
+                        if (await confirmDeleteReminder(context, r)) {
+                          onDelete();
+                        }
+                      },
+                    ),
                   ],
                 ),
                 if (r.note.isNotEmpty)

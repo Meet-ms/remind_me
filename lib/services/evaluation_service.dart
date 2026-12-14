@@ -1,6 +1,9 @@
+import '../engine/evaluation_log.dart';
 import '../engine/reminder_engine.dart';
+import '../models/condition.dart';
 import '../models/reminder.dart';
 import 'alarm_service.dart';
+import 'app_log.dart';
 import 'geofence_service.dart';
 import 'notification_service.dart';
 import 'reminder_store.dart';
@@ -16,44 +19,113 @@ Future<void> dismissDelivery(Reminder r) async {
   await AlarmService.stop(r.id);
 }
 
+Future<void> _lastPass = Future.value();
+
 /// Reads the stored reminders, evaluates them against the current device
 /// state and delivers those that triggered. Safe to call from the UI, the
-/// background service or a geofence callback.
-Future<List<Reminder>> runEvaluationPass() async {
+/// background service or a geofence callback. Passes within one isolate run
+/// one at a time so a reminder cannot be delivered twice. [reason] says what
+/// prompted the pass and is written to the log.
+Future<List<Reminder>> runEvaluationPass({String reason = 'unspecified'}) {
+  final pass = _lastPass.then((_) => _evaluate(reason));
+  _lastPass = pass.then<void>((_) {}, onError: (_) {});
+  return pass;
+}
+
+Future<List<Reminder>> _evaluate(String reason) async {
+  const tag = 'eval';
+  final clock = Stopwatch()..start();
   final store = ReminderStore();
   final sensors = SensorService();
   final reminders = await store.load();
-  if (!reminders.any((r) => r.enabled)) return reminders;
+  if (!reminders.any((r) => r.enabled)) {
+    AppLog.log(tag, 'pass ($reason): no enabled reminders');
+    return reminders;
+  }
 
-  await GeofenceService.seedUnknown(reminders, sensors);
-  final snapshot = await sensors.read(SensorService.neededTypes(reminders));
-  final result = evaluateReminders(reminders, snapshot);
+  try {
+    await GeofenceService.seedUnknown(reminders, sensors);
+    final needed = SensorService.neededTypes(reminders);
+    final snapshot = await sensors.read(needed);
+    final result = evaluateReminders(reminders, snapshot);
 
-  // Re-load right before saving so edits, deletions and toggles made in the
-  // UI while sensors were being read are not overwritten; only runtime state
-  // is merged in, and only for reminders whose definition is unchanged.
-  final before = {for (final r in reminders) r.id: r.definitionKey};
-  final evaluated = {for (final r in result.reminders) r.id: r};
-  final merged = await store.update(
-    (current) => [
-      for (final c in current)
-        if (evaluated[c.id] case final e? when before[c.id] == c.definitionKey)
-          c.copyWith(
-            lastState: e.lastState,
-            lastTriggeredAt: e.lastTriggeredAt,
-            enabled: c.enabled && e.enabled,
-          )
-        else
-          c,
-    ],
+    // Re-load right before saving so edits, deletions and toggles made in the
+    // UI while sensors were being read are not overwritten; only runtime state
+    // is merged in, and only for reminders whose definition is unchanged.
+    final before = {for (final r in reminders) r.id: r.definitionKey};
+    final evaluated = {for (final r in result.reminders) r.id: r};
+    final merged = await store.update(
+      (current) => [
+        for (final c in current)
+          if (evaluated[c.id] case final e?
+              when before[c.id] == c.definitionKey)
+            c.copyWith(
+              lastState: e.lastState,
+              lastTriggeredAt: e.lastTriggeredAt,
+              enabled: c.enabled && e.enabled,
+            )
+          else
+            c,
+      ],
+    );
+    _logPass(reason, reminders, result, snapshot, needed);
+
+    for (final r in result.fired) {
+      try {
+        await deliver(r);
+        AppLog.log(tag, 'delivered "${r.title}" via ${r.delivery.name}');
+      } catch (e, st) {
+        AppLog.log(tag, 'delivery of "${r.title}" FAILED: $e\n$st');
+        rethrow;
+      }
+    }
+    // One-time reminders just disabled themselves; drop their geofences.
+    if (result.fired.any((r) => !r.repeat)) {
+      await GeofenceService.sync(merged);
+    }
+    AppLog.log(tag, 'pass ($reason) done in ${clock.elapsedMilliseconds} ms');
+    return merged;
+  } catch (e, st) {
+    AppLog.log(tag, 'pass ($reason) FAILED: $e\n$st');
+    rethrow;
+  }
+}
+
+/// Routine background ticks are summarised in one line unless something
+/// happened, so the log is not flooded every minute.
+void _logPass(
+  String reason,
+  List<Reminder> reminders,
+  EvaluationResult result,
+  SensorSnapshot snapshot,
+  Set<ConditionType> needed,
+) {
+  const tag = 'eval';
+  final enabled = reminders.where((r) => r.enabled).toList();
+  final firedIds = {for (final r in result.fired) r.id};
+  final after = {for (final r in result.reminders) r.id: r};
+  final changed = enabled.any(
+    (r) => firedIds.contains(r.id) || after[r.id]?.lastState != r.lastState,
   );
 
-  for (final r in result.fired) {
-    await deliver(r);
+  if (reason == 'service-tick' && !changed) {
+    AppLog.log(tag, 'pass ($reason): ${enabled.length} reminders, no change');
+    return;
   }
-  // One-time reminders just disabled themselves; drop their geofences.
-  if (result.fired.any((r) => !r.repeat)) {
-    await GeofenceService.sync(merged);
+  AppLog.log(
+    tag,
+    'pass ($reason): ${enabled.length} reminders; '
+    '${describeSnapshot(snapshot, needed)}',
+  );
+  for (final r in enabled) {
+    AppLog.log(
+      tag,
+      describeEvaluation(
+        r,
+        after[r.id] ?? r,
+        snapshot,
+        fired: firedIds.contains(r.id),
+      ),
+    );
   }
-  return merged;
 }

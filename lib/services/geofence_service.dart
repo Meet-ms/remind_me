@@ -1,8 +1,10 @@
 import 'package:flutter/foundation.dart';
 import 'package:native_geofence/native_geofence.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/condition.dart';
 import '../models/reminder.dart';
+import 'app_log.dart';
 import 'evaluation_service.dart';
 import 'geofence_state_store.dart';
 import 'sensor_service.dart';
@@ -15,13 +17,19 @@ const reliableGeofenceRadius = 100.0;
 /// the app is not running. Records the new state and re-evaluates reminders.
 @pragma('vm:entry-point')
 Future<void> geofenceTriggered(GeofenceCallbackParams params) async {
+  AppLog.source = 'geofence';
   final inside = params.event != GeofenceEvent.exit;
+  AppLog.log(
+    'geofence',
+    'OS event ${params.event.name} for ${params.geofences.length} region(s): '
+        '${params.geofences.map((g) => g.id).join(', ')}',
+  );
   final store = GeofenceStateStore();
   for (final g in params.geofences) {
     await store.set(g.id, inside);
   }
   try {
-    await runEvaluationPass();
+    await runEvaluationPass(reason: 'geofence-${params.event.name}');
   } catch (e, st) {
     debugPrint('Evaluation after geofence event failed: $e\n$st');
   }
@@ -30,6 +38,9 @@ Future<void> geofenceTriggered(GeofenceCallbackParams params) async {
 /// Keeps native geofences in step with the enabled location conditions.
 class GeofenceService {
   static bool _initialized = false;
+  static const _configVersionKey = 'geofence_config_version';
+  // Bump when the settings used in createGeofence change.
+  static const _configVersion = 2;
 
   static Map<String, LocationCondition> desired(Iterable<Reminder> reminders) =>
       {
@@ -40,7 +51,6 @@ class GeofenceService {
   /// Registers missing geofences, removes stale ones. Returns false if
   /// registration failed (usually missing background location permission).
   static Future<bool> sync(List<Reminder> reminders) async {
-    if (defaultTargetPlatform != TargetPlatform.android) return true;
     final wanted = desired(reminders);
     try {
       final manager = NativeGeofenceManager.instance;
@@ -48,11 +58,21 @@ class GeofenceService {
         await manager.initialize();
         _initialized = true;
       }
-      final registered = (await manager.getRegisteredGeofenceIds()).toSet();
+      var registered = (await manager.getRegisteredGeofenceIds()).toSet();
+      final prefs = await SharedPreferences.getInstance();
+      if (prefs.getInt(_configVersionKey) != _configVersion) {
+        // Geofences made by an older version used slower settings.
+        for (final id in registered) {
+          await manager.removeGeofenceById(id);
+        }
+        registered = {};
+        await prefs.setInt(_configVersionKey, _configVersion);
+      }
       final state = await GeofenceStateStore().load();
 
       for (final id in registered.difference(wanted.keys.toSet())) {
         await manager.removeGeofenceById(id);
+        AppLog.log('geofence', 'removed stale region $id');
       }
       for (final entry in wanted.entries) {
         final key = entry.key;
@@ -60,6 +80,7 @@ class GeofenceService {
         // Without recorded state the geofence is re-created so the OS
         // reports the current inside/outside status again.
         if (registered.contains(key) && state.containsKey(key)) continue;
+        AppLog.log('geofence', 'registering region: ${c.describe()} ($key)');
         await manager.createGeofence(
           Geofence(
             id: key,
@@ -71,15 +92,21 @@ class GeofenceService {
             iosSettings: const IosGeofenceSettings(initialTrigger: true),
             androidSettings: const AndroidGeofenceSettings(
               initialTriggers: {GeofenceEvent.enter, GeofenceEvent.exit},
+              // Without this Android may delay events by up to 5 minutes.
+              notificationResponsiveness: Duration.zero,
             ),
           ),
           geofenceTriggered,
         );
       }
       await GeofenceStateStore().retainOnly(wanted.keys.toSet());
+      AppLog.log(
+        'geofence',
+        'sync ok: ${wanted.length} wanted, ${registered.length} already registered',
+      );
       return true;
     } catch (e, st) {
-      debugPrint('Geofence sync failed: $e\n$st');
+      AppLog.log('geofence', 'sync FAILED: $e\n$st');
       return false;
     }
   }
@@ -97,7 +124,13 @@ class GeofenceService {
     final missing = wanted.entries.where((e) => !state.containsKey(e.key));
     if (missing.isEmpty) return;
     final pos = await sensors.currentPosition();
-    if (pos == null) return;
+    if (pos == null) {
+      AppLog.log(
+        'geofence',
+        'seed: ${missing.length} unknown, no fix available',
+      );
+      return;
+    }
     for (final e in missing) {
       final c = e.value;
       final d = LocationCondition.distanceMeters(
@@ -106,7 +139,13 @@ class GeofenceService {
         pos.lat,
         pos.lon,
       );
-      await store.setIfMissing(e.key, d <= c.radiusMeters);
+      final inside = d <= c.radiusMeters;
+      AppLog.log(
+        'geofence',
+        'seed: ${c.describe()} is ${inside ? 'inside' : 'outside'} '
+            '(${d.round()} m from centre)',
+      );
+      await store.setIfMissing(e.key, inside);
     }
   }
 }

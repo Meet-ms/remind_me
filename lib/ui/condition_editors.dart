@@ -1,7 +1,10 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../engine/wifi_networks.dart';
 import '../models/condition.dart';
+import '../services/reminder_store.dart';
 import '../services/sensor_service.dart';
+import '../services/wifi_history_store.dart';
 import 'map_picker_page.dart';
 
 IconData iconFor(ConditionType t) => switch (t) {
@@ -245,18 +248,94 @@ class _WifiEditor extends StatefulWidget {
 class _WifiEditorState extends State<_WifiEditor> {
   late final TextEditingController _ssid;
   late WifiTrigger _trigger;
+  List<_KnownNetwork>? _known;
 
   @override
   void initState() {
     super.initState();
     _ssid = TextEditingController(text: widget.initial?.ssid ?? '');
     _trigger = widget.initial?.trigger ?? WifiTrigger.connected;
+    _loadKnown();
   }
 
   @override
   void dispose() {
     _ssid.dispose();
     super.dispose();
+  }
+
+  Future<void> _loadKnown() async {
+    List<_KnownNetwork> known = [];
+    try {
+      final current = await SensorService().currentWifiName();
+      final history = await WifiHistoryStore().load();
+      final reminders = await ReminderStore().load();
+      final remembered = {for (final k in history) k.ssid.toLowerCase()};
+      known = [
+        for (final name in suggestedNetworks(
+          history: history,
+          current: current,
+          configured: [
+            for (final r in reminders)
+              for (final c in r.conditions.whereType<WifiCondition>()) c.ssid,
+          ],
+        ))
+          _KnownNetwork(
+            name,
+            isCurrent: name.toLowerCase() == current?.toLowerCase(),
+            removable: remembered.contains(name.toLowerCase()),
+          ),
+      ];
+    } catch (_) {}
+    if (mounted) setState(() => _known = known);
+  }
+
+  Future<void> _forget(_KnownNetwork n) async {
+    await WifiHistoryStore().forget(n.ssid);
+    await _loadKnown();
+  }
+
+  Widget _knownNetworks(BuildContext context) {
+    final known = _known;
+    final style = Theme.of(context).textTheme.bodySmall;
+    if (known == null) {
+      return const Padding(
+        padding: EdgeInsets.symmetric(vertical: 8),
+        child: LinearProgressIndicator(),
+      );
+    }
+    if (known.isEmpty) {
+      return Text(
+        'Networks you connect to will be listed here once the app has seen '
+        'them. Android and iOS do not let apps read your saved networks, so '
+        'you can also type the name above.',
+        style: style,
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text('Known networks', style: Theme.of(context).textTheme.labelLarge),
+        const SizedBox(height: 4),
+        Wrap(
+          spacing: 8,
+          children: [
+            for (final n in known)
+              InputChip(
+                avatar: n.isCurrent ? const Icon(Icons.wifi, size: 18) : null,
+                label: Text(n.isCurrent ? '${n.ssid} (connected)' : n.ssid),
+                selected:
+                    _ssid.text.trim().toLowerCase() == n.ssid.toLowerCase(),
+                onPressed: () => setState(() => _ssid.text = n.ssid),
+                onDeleted: n.removable && !n.isCurrent
+                    ? () => _forget(n)
+                    : null,
+                deleteButtonTooltipMessage: 'Forget this network',
+              ),
+          ],
+        ),
+      ],
+    );
   }
 
   @override
@@ -287,10 +366,19 @@ class _WifiEditorState extends State<_WifiEditor> {
           const SizedBox(height: 12),
           TextField(
             controller: _ssid,
+            onChanged: (_) => setState(() {}),
             decoration: const InputDecoration(
               labelText: 'Network name (SSID)',
-              helperText: 'Leave empty for any Wi-Fi network',
+              helperText:
+                  'Type a name, pick one below, or leave empty for '
+                  'any Wi-Fi network',
+              helperMaxLines: 2,
             ),
+          ),
+          const SizedBox(height: 8),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: _knownNetworks(context),
           ),
           Align(
             alignment: Alignment.centerLeft,
@@ -311,6 +399,7 @@ class _WifiEditorState extends State<_WifiEditor> {
                   );
                 } else {
                   setState(() => _ssid.text = name);
+                  _loadKnown();
                 }
               },
             ),
@@ -319,6 +408,21 @@ class _WifiEditorState extends State<_WifiEditor> {
       ),
     );
   }
+}
+
+class _KnownNetwork {
+  const _KnownNetwork(
+    this.ssid, {
+    required this.isCurrent,
+    required this.removable,
+  });
+
+  final String ssid;
+  final bool isCurrent;
+
+  /// Only networks remembered by the app can be forgotten; names that come
+  /// from existing reminders belong to those reminders.
+  final bool removable;
 }
 
 // ------------------------------------------------------------- Battery
