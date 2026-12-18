@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:permission_handler/permission_handler.dart';
 
@@ -13,6 +14,15 @@ class PermissionService {
         types.contains(ConditionType.location) ||
         types.contains(ConditionType.wifi); // Android hides SSID without it
     if (needsLocation) {
+      if (defaultTargetPlatform == TargetPlatform.iOS) {
+        // Geolocator needs no Podfile setup; a second request upgrades
+        // "while using" to "always" so geofences fire with the app closed.
+        var p = await Geolocator.requestPermission();
+        if (p == LocationPermission.whileInUse) {
+          p = await Geolocator.requestPermission();
+        }
+        return;
+      }
       final whenInUse = await Permission.locationWhenInUse.request();
       if (whenInUse.isGranted) {
         // Needed so triggers keep working while the app is closed.

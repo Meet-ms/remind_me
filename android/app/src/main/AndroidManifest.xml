@@ -48,11 +48,11 @@
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
         <service
             android:name="id.flutter.flutter_background_service.BackgroundService"
-            android:foregroundServiceType="specialUse"
+            android:foregroundServiceType="specialUse|location"
             tools:replace="android:foregroundServiceType">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="Periodically checks time, Wi-Fi and battery triggers for user-defined reminders"/>
+                android:value="Periodically checks time, Wi-Fi, battery and location triggers for user-defined reminders"/>
         </service>
         <receiver
             android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationReceiver"

@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'services/alarm_service.dart';
+import 'services/app_log.dart';
 import 'services/background_service.dart';
 import 'ui/home_page.dart';
 import 'ui/ring_page.dart';
@@ -13,6 +14,7 @@ final navigatorKey = GlobalKey<NavigatorState>();
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  AppLog.log('app', 'app started on ${defaultTargetPlatform.name}');
   if (defaultTargetPlatform == TargetPlatform.android) {
     await MonitorService.configure();
     await AlarmService.ensureInit();

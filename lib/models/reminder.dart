@@ -56,10 +56,10 @@ class Reminder {
   Iterable<LocationCondition> get locationConditions =>
       conditions.whereType<LocationCondition>();
 
-  /// True if a periodic check is needed (anything besides location, which is
-  /// driven by geofence events).
-  bool get needsPolling =>
-      conditions.any((c) => c.type != ConditionType.location);
+  /// True if the background service must run: periodic checks for time, Wi-Fi
+  /// and battery, and position tracking for location (geofence events alone
+  /// can miss a region crossed at speed).
+  bool get needsPolling => conditions.isNotEmpty;
 
   bool evaluate(SensorSnapshot snapshot) {
     if (conditions.isEmpty) return false;

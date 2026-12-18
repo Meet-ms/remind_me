@@ -5,6 +5,7 @@ import 'package:network_info_plus/network_info_plus.dart';
 import '../models/condition.dart';
 import '../models/reminder.dart';
 import 'geofence_state_store.dart';
+import 'wifi_history_store.dart';
 
 /// Reads device state. Only sensors required by [needed] are queried.
 /// Location is not polled: it comes from geofence events recorded in
@@ -28,9 +29,7 @@ class SensorService {
       geofences = await GeofenceStateStore().load();
     }
     if (needed.contains(ConditionType.wifi)) {
-      try {
-        ssid = _cleanSsid(await _network.getWifiName());
-      } catch (_) {}
+      ssid = await currentWifiName();
     }
 
     if (needed.contains(ConditionType.battery)) {
@@ -100,9 +99,17 @@ class SensorService {
     return null;
   }
 
+  /// The connected network's name, or null. Also remembers it so it can be
+  /// offered later in the Wi-Fi trigger editor.
   Future<String?> currentWifiName() async {
     try {
-      return _cleanSsid(await _network.getWifiName());
+      final name = _cleanSsid(await _network.getWifiName());
+      if (name != null) {
+        try {
+          await WifiHistoryStore().record(name);
+        } catch (_) {}
+      }
+      return name;
     } catch (_) {
       return null;
     }
