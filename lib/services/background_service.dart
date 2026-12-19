@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_background_service/flutter_background_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../engine/monitoring_status.dart';
 import '../models/reminder.dart';
 import 'app_log.dart';
 import 'evaluation_service.dart';
@@ -13,6 +14,7 @@ import 'ios_time_scheduler.dart';
 import 'location_monitor.dart';
 import 'notification_service.dart';
 import 'permission_service.dart';
+import 'reminder_store.dart';
 
 const _checkInterval = Duration(seconds: 60);
 
@@ -22,6 +24,21 @@ Future<void> onServiceStart(ServiceInstance service) async {
   DartPluginRegistrant.ensureInitialized();
   AppLog.log('service', 'background service started');
   await NotificationService.instance.init();
+  String? shownStatus;
+  Future<void> showStatus(List<Reminder> reminders) async {
+    final status = monitoringStatus(reminders);
+    // Only on a change, so a swiped away notification stays away.
+    if (status == shownStatus) return;
+    try {
+      await NotificationService.instance.showMonitoringNotification(status);
+      shownStatus = status;
+    } catch (e) {
+      // The plugin's notification stays, so monitoring carries on.
+      AppLog.log('service', 'could not update the notification: $e');
+    }
+  }
+
+  await showStatus(await ReminderStore().load());
 
   final locationMonitor = LocationMonitor(
     onStateChanged: () async {
@@ -35,6 +52,7 @@ Future<void> onServiceStart(ServiceInstance service) async {
     running = true;
     try {
       final reminders = await runEvaluationPass(reason: reason);
+      await showStatus(reminders);
       await locationMonitor.update(reminders);
       service.invoke('updated');
     } catch (e, st) {
@@ -73,9 +91,11 @@ class MonitorService {
         autoStart: false,
         isForegroundMode: true,
         notificationChannelId: NotificationService.serviceChannelId,
-        initialNotificationTitle: 'Remind Me',
-        initialNotificationContent: 'Watching your reminder triggers',
-        foregroundServiceNotificationId: 888,
+        // Shown until the service puts its status line in its place.
+        initialNotificationTitle: 'Monitoring reminders',
+        initialNotificationContent: '',
+        foregroundServiceNotificationId:
+            NotificationService.serviceNotificationId,
         foregroundServiceTypes: [
           AndroidForegroundType.specialUse,
           if (withLocation) AndroidForegroundType.location,

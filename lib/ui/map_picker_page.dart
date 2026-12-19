@@ -7,6 +7,8 @@ import 'package:material_ui/material_ui.dart';
 import '../models/condition.dart';
 import '../services/geofence_service.dart';
 import '../services/ola_maps.dart';
+import 'theme/app_theme.dart';
+import 'widgets/app_scaffold.dart';
 import '../services/place_search.dart';
 import '../services/sensor_service.dart';
 import '../utils/geo.dart';
@@ -224,16 +226,14 @@ class _MapPickerPageState extends State<MapPickerPage> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final point = _point;
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Choose location'),
-        actions: [
-          TextButton(
-            onPressed: point == null ? null : _save,
-            child: const Text('Done'),
-          ),
-        ],
-      ),
+    return AppScaffold(
+      title: 'Choose location',
+      actions: [
+        TextButton(
+          onPressed: point == null ? null : _save,
+          child: const Text('Done'),
+        ),
+      ],
       body: Column(
         children: [
           Padding(
@@ -244,7 +244,6 @@ class _MapPickerPageState extends State<MapPickerPage> {
               onSubmitted: (_) => _runSearch(),
               decoration: InputDecoration(
                 hintText: 'Search for a place',
-                border: const OutlineInputBorder(),
                 prefixIcon: const Icon(Icons.search),
                 suffixIcon: _searching
                     ? const Padding(
@@ -389,7 +388,8 @@ class _MapPickerPageState extends State<MapPickerPage> {
             ),
           ),
           Material(
-            elevation: 8,
+            color: AppPalette.of(context).panel,
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(32)),
             child: SafeArea(
               top: false,
               child: Padding(

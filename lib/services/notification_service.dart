@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:ui' show Color;
 
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_timezone/flutter_timezone.dart';
@@ -9,6 +10,7 @@ import '../engine/time_schedule.dart';
 import '../models/reminder.dart';
 import '../models/reminder_sound.dart';
 import '../utils/stable_hash.dart';
+import 'sound_settings_store.dart';
 
 const snoozeDuration = Duration(minutes: 10);
 
@@ -19,20 +21,21 @@ const _iosCategoryId = 'reminder';
 /// Compact copy of what is needed to show a reminder again (snooze), kept in
 /// the notification payload so it works even if the reminder was deleted.
 class _Payload {
-  _Payload(this.id, this.title, this.note, this.sound);
+  _Payload(this.id, this.title, this.note, this.delivery);
 
   final String id;
   final String title;
   final String note;
-  final ReminderSound sound;
+  final Delivery delivery;
 
-  factory _Payload.of(Reminder r) => _Payload(r.id, r.title, r.note, r.sound);
+  factory _Payload.of(Reminder r) =>
+      _Payload(r.id, r.title, r.note, r.delivery);
 
   String encode() => jsonEncode({
     'id': id,
     'title': title,
     'note': note,
-    'sound': sound.toJson(),
+    'delivery': delivery.name,
   });
 
   static _Payload? decode(String? raw) {
@@ -43,7 +46,7 @@ class _Payload {
         j['id'] as String,
         j['title'] as String,
         j['note'] as String,
-        ReminderSound.fromJson(Map<String, dynamic>.from(j['sound'] as Map)),
+        Delivery.values.asNameMap()[j['delivery']] ?? Delivery.notification,
       );
     } catch (_) {
       return null;
@@ -63,12 +66,20 @@ Future<void> _handleResponse(NotificationResponse response) async {
 Future<void> notificationBackgroundHandler(NotificationResponse response) =>
     _handleResponse(response);
 
+/// Android drawable for the status bar and drawer: the logo's bell outline.
+const notificationIcon = 'ic_stat_remind_me';
+
+/// The logo's purple, behind the outline in the drawer.
+const notificationColor = Color(0xFF9B5CF6);
+
 class NotificationService {
+  static const _logo = 'ic_notification_logo';
   NotificationService._();
   static final instance = NotificationService._();
 
   static const defaultChannelId = 'reminders';
   static const serviceChannelId = 'remind_me_service';
+  static const serviceNotificationId = 888;
   static const _soundChannelPrefix = 'reminders_';
 
   final _plugin = FlutterLocalNotificationsPlugin();
@@ -80,7 +91,7 @@ class NotificationService {
     if (_ready) return;
     await _plugin.initialize(
       settings: InitializationSettings(
-        android: const AndroidInitializationSettings('@mipmap/ic_launcher'),
+        android: const AndroidInitializationSettings(notificationIcon),
         // Permission is requested when a reminder is saved, not here.
         iOS: DarwinInitializationSettings(
           requestAlertPermission: false,
@@ -123,6 +134,30 @@ class NotificationService {
     _ready = true;
   }
 
+  /// Sets the text of the running background service's notification to the one
+  /// line [status].
+  Future<void> showMonitoringNotification(String status) async {
+    await init();
+    await _plugin.show(
+      id: serviceNotificationId,
+      title: status,
+      notificationDetails: const NotificationDetails(
+        android: AndroidNotificationDetails(
+          serviceChannelId,
+          'Background monitoring',
+          importance: Importance.low,
+          priority: Priority.low,
+          ongoing: true,
+          autoCancel: false,
+          onlyAlertOnce: true,
+          showWhen: false,
+          icon: notificationIcon,
+          color: notificationColor,
+        ),
+      ),
+    );
+  }
+
   AndroidFlutterLocalNotificationsPlugin? get _android => _plugin
       .resolvePlatformSpecificImplementation<
         AndroidFlutterLocalNotificationsPlugin
@@ -148,13 +183,19 @@ class NotificationService {
         ? '$_soundChannelPrefix${sound.channelSuffix}'
         : defaultChannelId;
     return NotificationDetails(
-      iOS: const DarwinNotificationDetails(categoryIdentifier: _iosCategoryId),
+      iOS: DarwinNotificationDetails(
+        categoryIdentifier: _iosCategoryId,
+        sound: custom ? sound.uri : null,
+      ),
       android: AndroidNotificationDetails(
         channelId,
         custom ? 'Reminders (${sound.label})' : 'Reminders',
         importance: Importance.high,
         priority: Priority.high,
         category: AndroidNotificationCategory.reminder,
+        icon: notificationIcon,
+        color: notificationColor,
+        largeIcon: const DrawableResourceAndroidBitmap(_logo),
         sound: custom ? UriAndroidNotificationSound(sound.uri!) : null,
         actions: const [
           AndroidNotificationAction(
@@ -175,11 +216,12 @@ class NotificationService {
   Future<void> show(Reminder reminder) async {
     await init();
     final payload = _Payload.of(reminder);
+    final sound = await SoundSettingsStore().load(reminder.delivery);
     await _plugin.show(
       id: idFor(reminder.id),
       title: reminder.title,
       body: reminder.note.isEmpty ? 'Reminder triggered' : reminder.note,
-      notificationDetails: _details(reminder.sound),
+      notificationDetails: _details(sound),
       payload: payload.encode(),
     );
   }
@@ -187,13 +229,14 @@ class NotificationService {
   Future<void> _scheduleSnooze(_Payload p) async {
     // An absolute instant, so no local time zone database is needed.
     final when = tz.TZDateTime.now(tz.UTC).add(snoozeDuration);
+    final sound = await SoundSettingsStore().load(p.delivery);
 
     Future<void> schedule(AndroidScheduleMode mode) => _plugin.zonedSchedule(
       id: idFor(p.id),
       title: p.title,
       body: p.note.isEmpty ? 'Reminder (snoozed)' : p.note,
       scheduledDate: when,
-      notificationDetails: _details(p.sound),
+      notificationDetails: _details(sound),
       androidScheduleMode: mode,
       payload: p.encode(),
     );
@@ -209,12 +252,13 @@ class NotificationService {
   Future<void> schedulePlanned(PlannedNotification p) async {
     await init();
     final r = p.reminder;
+    final sound = await SoundSettingsStore().load(r.delivery);
     await _plugin.zonedSchedule(
       id: idFor(p.key),
       title: r.title,
       body: r.note.isEmpty ? 'Reminder triggered' : r.note,
       scheduledDate: tz.TZDateTime.from(p.at, await _localZone()),
-      notificationDetails: _details(r.sound),
+      notificationDetails: _details(sound),
       androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
       matchDateTimeComponents: switch (p.repeat) {
         PlanRepeat.none => null,
@@ -248,13 +292,12 @@ class NotificationService {
     await _plugin.cancel(id: idFor(reminderId));
   }
 
-  /// Deletes per-sound channels no reminder uses any more.
-  Future<void> pruneChannels(Iterable<Reminder> reminders) async {
+  /// Deletes the channels of sounds that are no longer chosen.
+  Future<void> pruneChannels() async {
     await init();
+    final sound = await SoundSettingsStore().load(Delivery.notification);
     final keep = {
-      for (final r in reminders)
-        if (r.delivery == Delivery.notification && !r.sound.isDefault)
-          '$_soundChannelPrefix${r.sound.channelSuffix}',
+      if (!sound.isDefault) '$_soundChannelPrefix${sound.channelSuffix}',
     };
     final channels = await _android?.getNotificationChannels() ?? [];
     for (final c in channels) {

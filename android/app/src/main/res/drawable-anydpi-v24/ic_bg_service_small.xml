@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The bell of the app logo (assets/icon/icon.svg). Android draws only the
+     shape of a notification's small icon, so it is plain white. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="720"
+    android:viewportHeight="720">
+    <group
+        android:translateX="-152"
+        android:translateY="-169.5">
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M512,214 a36,36 0 1,1 -0.1,0 Z" />
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M512,280 C400,280 340,370 340,490 L340,600 C340,640 310,670 270,700 L270,730 L754,730 L754,700 C714,670 684,640 684,600 L684,490 C684,370 624,280 512,280 Z" />
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M432,765 A80,80 0 0,0 592,765 Z" />
+    </group>
+</vector>

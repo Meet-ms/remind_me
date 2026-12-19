@@ -4,15 +4,18 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../engine/time_schedule.dart';
 import '../models/reminder.dart';
+import '../models/trigger_record.dart';
 import 'app_log.dart';
 import 'notification_service.dart';
 import 'reminder_store.dart';
+import 'trigger_history_store.dart';
 
 /// Hands the notifications of time-only reminders to iOS ahead of time, since
 /// iOS does not run the app at a set time.
 class IosTimeScheduler {
   static const _plannedKey = 'ios_planned_notifications';
   static const _oneTimeKey = 'ios_one_time_due';
+  static const _historyKey = 'ios_history_plan';
 
   /// Brings the scheduled notifications in step with [reminders] and switches
   /// off one-time reminders whose notification has been delivered.
@@ -28,6 +31,11 @@ class IosTimeScheduler {
     final now = DateTime.now();
     final prefs = await SharedPreferences.getInstance();
     await prefs.reload();
+    // iOS does not say what it delivered, so it is worked out from what was
+    // scheduled last time.
+    await TriggerHistoryStore().add(
+      _delivered(prefs.getString(_historyKey), now),
+    );
     final done = deliveredOneTimes(
       _decodeDue(prefs.getString(_oneTimeKey)),
       reminders,
@@ -74,15 +82,52 @@ class IosTimeScheduler {
             },
       }),
     );
+    await prefs.setString(
+      _historyKey,
+      jsonEncode([
+        for (final p in plan)
+          {
+            ...TriggerRecord(
+              id: p.reminder.id,
+              title: p.reminder.title,
+              delivery: p.reminder.delivery,
+              at: p.at,
+            ).toJson(),
+            'repeat': p.repeat.name,
+          },
+      ]),
+    );
     AppLog.log('time', 'scheduled ${plan.length} notification(s) with iOS');
   }
+
+  static List<TriggerRecord> _delivered(String? raw, DateTime now) {
+    if (raw == null) return const [];
+    try {
+      return [
+        for (final e in jsonDecode(raw) as List)
+          for (final at in deliveryTimes(
+            TriggerRecord.fromJson(e as Map<String, dynamic>).at,
+            PlanRepeat.values.byName(e['repeat'] as String),
+            now,
+          ))
+            TriggerRecord.fromJson({...e, 'at': at.millisecondsSinceEpoch}),
+      ];
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  /// Definitions stored by older versions include the reminder's sound.
+  static String _withoutSound(String definition) => jsonEncode(
+    (jsonDecode(definition) as Map<String, dynamic>)..remove('sound'),
+  );
 
   static Map<String, OneTimeDue> _decodeDue(String? raw) {
     if (raw == null) return {};
     try {
       return (jsonDecode(raw) as Map<String, dynamic>).map(
         (id, v) => MapEntry(id, (
-          definition: (v as Map)['definition'] as String,
+          definition: _withoutSound((v as Map)['definition'] as String),
           at: DateTime.fromMillisecondsSinceEpoch(v['at'] as int),
         )),
       );

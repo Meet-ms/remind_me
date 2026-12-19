@@ -3,16 +3,17 @@ import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/reminder.dart';
+import 'sound_settings_store.dart';
 
 /// Persists reminders as JSON. Shared between the UI isolate and the
 /// background service isolate, so every read first reloads from disk.
 class ReminderStore {
-  static const _key = 'reminders_v1';
+  static const storageKey = 'reminders_v1';
 
   Future<List<Reminder>> load() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.reload();
-    final raw = prefs.getString(_key);
+    final raw = prefs.getString(storageKey);
     if (raw == null) return [];
     try {
       return (jsonDecode(raw) as List)
@@ -25,8 +26,10 @@ class ReminderStore {
 
   Future<void> save(List<Reminder> reminders) async {
     final prefs = await SharedPreferences.getInstance();
+    // Saving drops the sounds older versions kept on each reminder.
+    await SoundSettingsStore.migrate(prefs);
     await prefs.setString(
-      _key,
+      storageKey,
       jsonEncode(reminders.map((r) => r.toJson()).toList()),
     );
   }

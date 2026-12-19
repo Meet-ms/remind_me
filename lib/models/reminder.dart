@@ -1,7 +1,6 @@
 import 'dart:convert';
 
 import 'condition.dart';
-import 'reminder_sound.dart';
 
 /// How multiple conditions are combined into one trigger.
 enum Combinator { all, any }
@@ -18,7 +17,6 @@ class Reminder {
     this.combinator = Combinator.all,
     this.repeat = true,
     this.delivery = Delivery.notification,
-    this.sound = ReminderSound.defaultSound,
     this.enabled = true,
     this.lastState,
     this.lastTriggeredAt,
@@ -33,7 +31,6 @@ class Reminder {
   /// If false the reminder disables itself after firing once.
   final bool repeat;
   final Delivery delivery;
-  final ReminderSound sound;
   final bool enabled;
 
   /// Whether the conditions held at the previous evaluation. Null until the
@@ -50,7 +47,6 @@ class Reminder {
     'combinator': combinator.name,
     'repeat': repeat,
     'delivery': delivery.name,
-    'sound': sound.toJson(),
   });
 
   Iterable<LocationCondition> get locationConditions =>
@@ -80,7 +76,6 @@ class Reminder {
     Combinator? combinator,
     bool? repeat,
     Delivery? delivery,
-    ReminderSound? sound,
     bool? enabled,
     bool? lastState,
     DateTime? lastTriggeredAt,
@@ -92,7 +87,6 @@ class Reminder {
     combinator: combinator ?? this.combinator,
     repeat: repeat ?? this.repeat,
     delivery: delivery ?? this.delivery,
-    sound: sound ?? this.sound,
     enabled: enabled ?? this.enabled,
     lastState: lastState ?? this.lastState,
     lastTriggeredAt: lastTriggeredAt ?? this.lastTriggeredAt,
@@ -106,7 +100,6 @@ class Reminder {
     'combinator': combinator.name,
     'repeat': repeat,
     'delivery': delivery.name,
-    'sound': sound.toJson(),
     'enabled': enabled,
     'lastState': lastState,
     'lastTriggeredAt': lastTriggeredAt?.toIso8601String(),
@@ -123,9 +116,6 @@ class Reminder {
     repeat: (j['repeat'] as bool?) ?? true,
     delivery:
         Delivery.values.asNameMap()[j['delivery']] ?? Delivery.notification,
-    sound: ReminderSound.fromJson(
-      j['sound'] == null ? null : Map<String, dynamic>.from(j['sound'] as Map),
-    ),
     enabled: (j['enabled'] as bool?) ?? true,
     lastState: j['lastState'] as bool?,
     lastTriggeredAt: j['lastTriggeredAt'] == null

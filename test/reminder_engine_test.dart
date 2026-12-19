@@ -2,7 +2,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:remind_me/engine/reminder_engine.dart';
 import 'package:remind_me/models/condition.dart';
 import 'package:remind_me/models/reminder.dart';
-import 'package:remind_me/models/reminder_sound.dart';
 import 'package:remind_me/utils/stable_hash.dart';
 
 SensorSnapshot snap({
@@ -115,12 +114,6 @@ void main() {
       title: 'All',
       combinator: Combinator.any,
       delivery: Delivery.alarm,
-      sound: const ReminderSound(
-        kind: SoundKind.file,
-        uri: 'content://media/1',
-        path: '/data/x.mp3',
-        name: 'x.mp3',
-      ),
       conditions: [
         TimeCondition(
           startMinutes: 60,
@@ -142,22 +135,20 @@ void main() {
     final back = Reminder.fromJson(r.toJson());
     expect(back.definitionKey, r.definitionKey);
     expect(back.delivery, Delivery.alarm);
-    expect(back.sound.path, '/data/x.mp3');
     expect(
       back.conditions.map((c) => c.describe()),
       r.conditions.map((c) => c.describe()),
     );
   });
 
-  test('reminders saved before alarm/sound existed still load', () {
+  test('reminders saved before alarms existed still load', () {
     final json = Reminder(
       id: '1',
       title: 'Old',
       conditions: const [BatteryCondition()],
-    ).toJson()..removeWhere((k, _) => k == 'delivery' || k == 'sound');
+    ).toJson()..removeWhere((k, _) => k == 'delivery');
     final r = Reminder.fromJson(json);
     expect(r.delivery, Delivery.notification);
-    expect(r.sound.isDefault, isTrue);
   });
 
   test('geofence state drives location conditions and defers unknowns', () {

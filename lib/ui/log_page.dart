@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../services/app_log.dart';
+import 'widgets/app_scaffold.dart';
 
 /// Shows the on-device diagnostic log so it can be read or copied when
 /// tracing why a reminder did or did not fire.
@@ -79,27 +80,25 @@ class _LogPageState extends State<LogPage> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Diagnostic log'),
-        actions: [
-          IconButton(
-            tooltip: 'Refresh',
-            onPressed: _load,
-            icon: const Icon(Icons.refresh),
-          ),
-          IconButton(
-            tooltip: 'Copy',
-            onPressed: _text == null ? null : _copy,
-            icon: const Icon(Icons.copy),
-          ),
-          IconButton(
-            tooltip: 'Clear',
-            onPressed: _clear,
-            icon: const Icon(Icons.delete_outline),
-          ),
-        ],
-      ),
+    return AppScaffold(
+      title: 'Diagnostic log',
+      actions: [
+        IconButton(
+          tooltip: 'Refresh',
+          onPressed: _load,
+          icon: const Icon(Icons.refresh),
+        ),
+        IconButton(
+          tooltip: 'Copy',
+          onPressed: _text == null ? null : _copy,
+          icon: const Icon(Icons.copy),
+        ),
+        IconButton(
+          tooltip: 'Clear',
+          onPressed: _clear,
+          icon: const Icon(Icons.delete_outline),
+        ),
+      ],
       body: _text == null
           ? const Center(child: CircularProgressIndicator())
           : Column(

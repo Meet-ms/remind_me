@@ -3,14 +3,29 @@ import 'package:material_ui/material_ui.dart';
 
 import '../models/condition.dart';
 import '../models/reminder.dart';
-import '../models/reminder_sound.dart';
-import '../services/sound_picker.dart';
 import 'condition_editors.dart';
+import 'widgets/app_scaffold.dart';
 
 /// Create or edit a reminder. Pops with the resulting [Reminder].
 class EditReminderPage extends StatefulWidget {
-  const EditReminderPage({super.key, this.initial});
+  const EditReminderPage({
+    super.key,
+    this.initial,
+    this.startWith,
+    this.delivery,
+    this.date,
+  });
+
   final Reminder? initial;
+
+  /// For a new item: the trigger whose editor opens straight away.
+  final ConditionType? startWith;
+
+  /// For a new item: the preselected way of reminding.
+  final Delivery? delivery;
+
+  /// For a new item: opens a time trigger filled in with this day.
+  final DateTime? date;
 
   @override
   State<EditReminderPage> createState() => _EditReminderPageState();
@@ -24,8 +39,6 @@ class _EditReminderPageState extends State<EditReminderPage> {
   late Combinator _combinator;
   late bool _repeat;
   late Delivery _delivery;
-  late ReminderSound _sound;
-  bool _pickingSound = false;
 
   bool get _isIos => defaultTargetPlatform == TargetPlatform.iOS;
 
@@ -38,55 +51,27 @@ class _EditReminderPageState extends State<EditReminderPage> {
     _conditions = [...?i?.conditions];
     _combinator = i?.combinator ?? Combinator.all;
     _repeat = i?.repeat ?? true;
-    _delivery = i?.delivery ?? Delivery.notification;
-    _sound = i?.sound ?? ReminderSound.defaultSound;
+    _delivery = i?.delivery ?? widget.delivery ?? Delivery.notification;
+    final first = widget.date != null ? ConditionType.time : widget.startWith;
+    if (i == null && first != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _startWith(first));
+    }
   }
 
-  Future<void> _chooseSound() async {
-    final choice = await showModalBottomSheet<String>(
-      context: context,
-      builder: (ctx) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(
-              leading: const Icon(Icons.music_off_outlined),
-              title: const Text('Default sound'),
-              onTap: () => Navigator.pop(ctx, 'default'),
-            ),
-            ListTile(
-              leading: const Icon(Icons.notifications_outlined),
-              title: const Text('System ringtone…'),
-              onTap: () => Navigator.pop(ctx, 'ringtone'),
-            ),
-            ListTile(
-              leading: const Icon(Icons.audio_file_outlined),
-              title: const Text('Audio file from device…'),
-              onTap: () => Navigator.pop(ctx, 'file'),
-            ),
-          ],
-        ),
-      ),
-    );
-    if (choice == null || !mounted) return;
-    if (choice == 'default') {
-      setState(() => _sound = ReminderSound.defaultSound);
-      return;
-    }
-    final messenger = ScaffoldMessenger.of(context);
-    setState(() => _pickingSound = true);
-    try {
-      final picked = choice == 'ringtone'
-          ? await SoundPicker.pickRingtone(_delivery, _sound)
-          : await SoundPicker.pickFile();
-      if (picked != null && mounted) setState(() => _sound = picked);
-    } catch (e) {
-      messenger.showSnackBar(
-        const SnackBar(content: Text('Could not use that sound.')),
+  Future<void> _startWith(ConditionType type) async {
+    if (!mounted) return;
+    final date = widget.date;
+    TimeCondition? prefill;
+    if (date != null) {
+      final now = DateTime.now();
+      final isToday = DateUtils.isSameDay(date, now);
+      prefill = TimeCondition(
+        startMinutes: isToday ? now.hour * 60 + now.minute : 9 * 60,
+        date: date,
       );
-    } finally {
-      if (mounted) setState(() => _pickingSound = false);
     }
+    final c = await showConditionEditor(context, type, initial: prefill);
+    if (c != null && mounted) setState(() => _conditions.add(c));
   }
 
   @override
@@ -143,7 +128,6 @@ class _EditReminderPageState extends State<EditReminderPage> {
         combinator: _combinator,
         repeat: _repeat,
         delivery: _delivery,
-        sound: _sound,
         enabled: true,
         lastTriggeredAt: i?.lastTriggeredAt,
       ),
@@ -153,11 +137,10 @@ class _EditReminderPageState extends State<EditReminderPage> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(widget.initial == null ? 'New reminder' : 'Edit reminder'),
-        actions: [TextButton(onPressed: _save, child: const Text('Save'))],
-      ),
+    final kind = _delivery == Delivery.alarm ? 'alarm' : 'reminder';
+    return AppScaffold(
+      title: widget.initial == null ? 'New $kind' : 'Edit $kind',
+      actions: [TextButton(onPressed: _save, child: const Text('Save'))],
       body: Form(
         key: _formKey,
         child: ListView(
@@ -166,20 +149,14 @@ class _EditReminderPageState extends State<EditReminderPage> {
             TextFormField(
               controller: _title,
               textCapitalization: TextCapitalization.sentences,
-              decoration: const InputDecoration(
-                labelText: 'Remind me to…',
-                border: OutlineInputBorder(),
-              ),
+              decoration: const InputDecoration(labelText: 'Remind me to…'),
               validator: (v) =>
                   (v == null || v.trim().isEmpty) ? 'Enter a title' : null,
             ),
             const SizedBox(height: 12),
             TextFormField(
               controller: _note,
-              decoration: const InputDecoration(
-                labelText: 'Note (optional)',
-                border: OutlineInputBorder(),
-              ),
+              decoration: const InputDecoration(labelText: 'Note (optional)'),
               maxLines: 2,
             ),
             const SizedBox(height: 24),
@@ -261,13 +238,7 @@ class _EditReminderPageState extends State<EditReminderPage> {
                 ),
               ],
               selected: {_delivery},
-              onSelectionChanged: (s) => setState(() {
-                _delivery = s.first;
-                // A ringtone picked for the other mode is the wrong kind.
-                if (_sound.kind == SoundKind.ringtone) {
-                  _sound = ReminderSound.defaultSound;
-                }
-              }),
+              onSelectionChanged: (s) => setState(() => _delivery = s.first),
             ),
             const SizedBox(height: 4),
             Text(
@@ -279,22 +250,6 @@ class _EditReminderPageState extends State<EditReminderPage> {
                   : 'A normal notification with Snooze and Done buttons.',
               style: theme.textTheme.bodySmall,
             ),
-            // Choosing a sound is only implemented for Android.
-            if (!_isIos)
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                leading: const Icon(Icons.music_note_outlined),
-                title: const Text('Sound'),
-                subtitle: Text(_sound.label),
-                trailing: _pickingSound
-                    ? const SizedBox(
-                        width: 20,
-                        height: 20,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Icon(Icons.chevron_right),
-                onTap: _pickingSound ? null : _chooseSound,
-              ),
           ],
         ),
       ),

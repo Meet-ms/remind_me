@@ -78,8 +78,6 @@ Iterable<PlannedNotification> _repeating(
 /// The moments after [now] at which the time-only reminder [r] turns true, in
 /// order. Covers about a month, plus any specific dates.
 List<DateTime> upcomingStarts(Reminder r, DateTime now) {
-  bool satisfied(DateTime t) => r.evaluate(SensorSnapshot(now: t));
-
   final candidates = <DateTime>{};
   for (final c in r.conditions.cast<TimeCondition>()) {
     final date = c.date;
@@ -90,15 +88,35 @@ List<DateTime> upcomingStarts(Reminder r, DateTime now) {
       );
     }
   }
-  return candidates
-      .where(
-        (t) =>
-            t.isAfter(now) &&
-            satisfied(t) &&
-            !satisfied(t.subtract(const Duration(minutes: 1))),
-      )
-      .toList()
+  return candidates.where((t) => t.isAfter(now) && turnsTrueAt(r, t)).toList()
     ..sort();
+}
+
+/// Whether the time-only reminder [r] goes from false to true at [t].
+bool turnsTrueAt(Reminder r, DateTime t) {
+  bool satisfied(DateTime t) => r.evaluate(SensorSnapshot(now: t));
+  return satisfied(t) && !satisfied(t.subtract(const Duration(minutes: 1)));
+}
+
+/// The moments up to [now] at which a notification first due at [first] has
+/// been delivered.
+Iterable<DateTime> deliveryTimes(
+  DateTime first,
+  PlanRepeat repeat,
+  DateTime now,
+) sync* {
+  final step = switch (repeat) {
+    PlanRepeat.none => 0,
+    PlanRepeat.daily => 1,
+    PlanRepeat.weekly => 7,
+  };
+  var t = first;
+  while (!t.isAfter(now)) {
+    yield t;
+    if (step == 0) return;
+    // Calendar days, so the time of day survives daylight saving.
+    t = DateTime(t.year, t.month, t.day + step, t.hour, t.minute);
+  }
 }
 
 /// When a one-time reminder's notification is due, and for which version of

@@ -4,6 +4,7 @@ import '../engine/evaluation_log.dart';
 import '../engine/reminder_engine.dart';
 import '../models/condition.dart';
 import '../models/reminder.dart';
+import '../models/trigger_record.dart';
 import 'alarm_service.dart';
 import 'app_log.dart';
 import 'geofence_service.dart';
@@ -11,6 +12,7 @@ import 'ios_time_scheduler.dart';
 import 'notification_service.dart';
 import 'reminder_store.dart';
 import 'sensor_service.dart';
+import 'trigger_history_store.dart';
 
 bool get _isIos => defaultTargetPlatform == TargetPlatform.iOS;
 
@@ -86,6 +88,14 @@ Future<List<Reminder>> _evaluate(String reason) async {
       try {
         await deliver(r);
         AppLog.log(tag, 'delivered "${r.title}" via ${r.delivery.name}');
+        await TriggerHistoryStore().add([
+          TriggerRecord(
+            id: r.id,
+            title: r.title,
+            delivery: r.delivery,
+            at: DateTime.now(),
+          ),
+        ]);
       } catch (e, st) {
         AppLog.log(tag, 'delivery of "${r.title}" FAILED: $e\n$st');
         rethrow;

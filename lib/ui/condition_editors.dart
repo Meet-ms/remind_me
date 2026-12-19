@@ -371,6 +371,8 @@ class _WifiEditorState extends State<_WifiEditor> {
         mainAxisSize: MainAxisSize.min,
         children: [
           SegmentedButton<WifiTrigger>(
+            // The tick leaves too little room for the words on narrow screens.
+            showSelectedIcon: false,
             segments: const [
               ButtonSegment(
                 value: WifiTrigger.connected,

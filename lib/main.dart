@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:alarm/alarm.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'services/alarm_service.dart';
@@ -9,6 +10,7 @@ import 'services/app_log.dart';
 import 'services/background_service.dart';
 import 'ui/home_page.dart';
 import 'ui/ring_page.dart';
+import 'ui/theme/app_theme.dart';
 
 final navigatorKey = GlobalKey<NavigatorState>();
 
@@ -20,6 +22,11 @@ Future<void> main() async {
     await AlarmService.ensureInit();
     _showRingPageWhileRinging();
   }
+  LicenseRegistry.addLicense(() async* {
+    yield LicenseEntryWithLineBreaks([
+      'Urbanist',
+    ], await rootBundle.loadString('assets/fonts/Urbanist-OFL.txt'));
+  });
   runApp(const RemindMeApp());
 }
 
@@ -55,24 +62,13 @@ void _showRingPageWhileRinging() {
 class RemindMeApp extends StatelessWidget {
   const RemindMeApp({super.key});
 
-  static const _seedColor = Color(0xFF9B5CF6);
-
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
       navigatorKey: navigatorKey,
       title: 'Remind Me',
-      theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(seedColor: _seedColor),
-        useMaterial3: true,
-      ),
-      darkTheme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(
-          seedColor: _seedColor,
-          brightness: Brightness.dark,
-        ),
-        useMaterial3: true,
-      ),
+      theme: appTheme(Brightness.light),
+      darkTheme: appTheme(Brightness.dark),
       home: const HomePage(),
     );
   }

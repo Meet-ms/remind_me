@@ -2,6 +2,69 @@
 
 Record of what has been developed so far. Newest first. Update this file with each change.
 
+## [Unreleased] – 2026-12-19 · App name "Remind Me"
+
+### Changed
+- The app is named "Remind Me" instead of "remind_me" under its icon, in notification headers and in system settings, on Android and iOS.
+
+## [Unreleased] – 2026-12-19 · Run instructions in the README
+
+### Changed
+- `README.md` now has step-by-step instructions for running the app from VS Code on an Android phone, an Android emulator, an iPhone and the iOS Simulator.
+
+## [Unreleased] – 2026-12-19 · Smaller monitoring notification
+
+### Changed
+- Android's background monitoring notification is now one silent line, such as "2 reminders active · using location", instead of "Watching your reminder triggers". It never shows reminder titles.
+
+### Limits
+- Android requires a notification while monitoring runs, so it can't be removed altogether.
+
+## [Unreleased] – 2026-12-19 · App logo on notifications
+
+### Fixed
+- Android notifications showed a blank shape instead of the app logo. Reminders, alarms and the background monitoring notice now use the logo's bell; reminders also show the colour logo.
+
+### Limits
+- On Android 11 and older, the brief notice shown while a location event is processed comes from a plugin and can't be given the new icon.
+- iOS already shows the app icon on every notification.
+
+## [Unreleased] – 2026-12-19 · New look, Reminders and Alarms tabs, week calendar
+
+### Added
+- **Theme** in light and dark (`lib/ui/theme/app_theme.dart`): gradient background, round buttons, pastel folder cards coloured by first trigger, and the bundled Urbanist font (SIL Open Font License).
+- **Reminders and Alarms tabs** with active counts, and a "Create" bar with a shortcut for each trigger type.
+- **Week calendar** behind the tabs. The week strip is always visible; pull the tabs down (or tap a day) to list the week by day, opening at today. Swipe or use the arrows to change week.
+- **History** of what went off, kept on the device for up to 6 months (500 entries), with "Clear history" in Settings.
+
+### Changed
+- All screens use the new style. The floating "New reminder" button is replaced by the Create bar.
+
+### Limits
+- Only time triggers can be listed ahead. Location, Wi-Fi and battery ones show only after they go off.
+- History starts with this version.
+- On iOS, time-only deliveries are worked out from what was scheduled, the next time the app runs. They are listed even if notifications were blocked.
+
+## [Unreleased] – 2026-12-19 · One notification sound and one alarm sound, in Settings
+
+### Added
+- **Settings page** (`lib/ui/settings_page.dart`), opened from the gear icon on the home screen, with "Notification sound" and "Alarm sound" (`lib/services/sound_settings_store.dart`).
+- **Choosing a sound on iOS.** Your own WAV, AIFF or CAF file, under 30 seconds. Alarm reminders, shown as notifications on iOS, use the alarm sound.
+
+### Changed
+- Sounds are no longer set per reminder. The picker is gone from the reminder editor and the sound name from reminder cards.
+- A new sound applies to all reminders from the next delivery. Alarms already snoozed keep their sound.
+- **Existing custom sounds:** the first one found among notification reminders becomes the notification sound, and likewise for alarms. Other per-reminder sounds are dropped.
+
+### Limits
+- iOS has no access to system ringtones.
+- The iOS file check is Swift code in `AppDelegate.swift`, which has not been built or run (needs a Mac).
+
+## [Unreleased] – 2026-12-19 · Agent rule: no system settings changes
+
+### Changed
+- `AGENTS.md` has a new rule: system settings on actual Android and iOS devices must never be modified, by the app or during development and testing. Emulators and simulators are exempt.
+
 ## [Unreleased] – 2026-12-19 · Working iOS triggers
 
 iOS only. Android behaviour is unchanged.

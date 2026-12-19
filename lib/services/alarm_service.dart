@@ -6,6 +6,7 @@ import '../models/reminder.dart';
 import '../models/reminder_sound.dart';
 import '../utils/stable_hash.dart';
 import 'notification_service.dart';
+import 'sound_settings_store.dart';
 
 /// Rings reminders as full-screen, looping alarms (via the `alarm` package).
 class AlarmService {
@@ -41,6 +42,8 @@ class AlarmService {
       notificationSettings: NotificationSettings(
         title: title,
         body: note.isEmpty ? 'Reminder triggered' : note,
+        icon: notificationIcon,
+        iconColor: notificationColor,
         stopButton: 'Done',
         androidSnoozeButton: 'Snooze ${snoozeDuration.inMinutes} min',
       ),
@@ -51,12 +54,13 @@ class AlarmService {
 
   static Future<void> ring(Reminder r) async {
     await ensureInit();
+    final sound = await SoundSettingsStore().load(Delivery.alarm);
     await Alarm.set(
       alarmSettings: settingsFor(
         reminderId: r.id,
         title: r.title,
         note: r.note,
-        sound: r.sound,
+        sound: sound,
         at: DateTime.now().add(const Duration(seconds: 2)),
       ),
     );

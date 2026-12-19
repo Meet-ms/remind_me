@@ -19,7 +19,7 @@
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32"/>
     <uses-permission android:name="android.permission.READ_MEDIA_AUDIO"/>
     <application
-        android:label="remind_me"
+        android:label="Remind Me"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
         <activity

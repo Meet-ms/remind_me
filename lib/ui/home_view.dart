@@ -1,0 +1,376 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../engine/calendar.dart';
+import '../models/condition.dart';
+import '../models/reminder.dart';
+import '../models/trigger_record.dart';
+import 'condition_editors.dart';
+import 'pull_down_panel.dart';
+import 'reminder_card.dart';
+import 'theme/app_theme.dart';
+import 'week_calendar.dart';
+import 'widgets/app_scaffold.dart';
+import 'widgets/circle_button.dart';
+import 'widgets/folder_tabs.dart';
+
+/// What to open the editor with for a new item.
+typedef NewItem = ({Delivery delivery, ConditionType? trigger, DateTime? date});
+
+/// The home screen's layout. It only shows what it is given and reports what
+/// the user does.
+class HomeView extends StatefulWidget {
+  const HomeView({
+    super.key,
+    required this.reminders,
+    required this.history,
+    required this.loaded,
+    required this.onCreate,
+    required this.onOpen,
+    required this.onToggle,
+    required this.onDelete,
+    required this.onSettings,
+    required this.onLog,
+    this.banner,
+    this.clock = DateTime.now,
+  });
+
+  final List<Reminder> reminders;
+  final List<TriggerRecord> history;
+  final bool loaded;
+  final ValueChanged<NewItem> onCreate;
+  final ValueChanged<Reminder> onOpen;
+  final void Function(Reminder, bool) onToggle;
+  final ValueChanged<Reminder> onDelete;
+  final VoidCallback onSettings;
+  final VoidCallback onLog;
+
+  /// A warning shown under the title.
+  final Widget? banner;
+  final DateTime Function() clock;
+
+  @override
+  State<HomeView> createState() => _HomeViewState();
+}
+
+class _HomeViewState extends State<HomeView>
+    with SingleTickerProviderStateMixin {
+  late final _pull = AnimationController(vsync: this);
+  final _dayKeys = List.generate(7, (_) => GlobalKey());
+  var _tab = Delivery.notification;
+
+  /// Null while the current week is shown, so it stays current over midnight.
+  DateTime? _weekStart;
+
+  /// The day tapped in the strip, to open the week at instead of today.
+  DateTime? _openAt;
+  var _wasUp = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _pull.addListener(_onPull);
+  }
+
+  @override
+  void dispose() {
+    _pull.dispose();
+    super.dispose();
+  }
+
+  void _changeWeek(int by) {
+    final current = weekStartOf(widget.clock());
+    final shown = _weekStart ?? current;
+    final next = DateTime(shown.year, shown.month, shown.day + 7 * by);
+    _showWeek(next == current ? null : next);
+  }
+
+  void _showWeek(DateTime? weekStart) {
+    setState(() => _weekStart = weekStart);
+    if (_pull.value > 0) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _scrollTo(widget.clock());
+      });
+    }
+  }
+
+  /// Opens the week at today, or at the tapped day, as the panel comes down.
+  void _onPull() {
+    final up = _pull.value == 0;
+    if (_wasUp && !up) _scrollTo(_openAt ?? widget.clock());
+    _wasUp = up;
+  }
+
+  /// Brings [day] into view, or the start of the week if it is another week.
+  void _scrollTo(DateTime day) {
+    final shown = _weekStart ?? weekStartOf(widget.clock());
+    final index = weekStartOf(day) == shown ? day.weekday - 1 : 0;
+    final target = _dayKeys[index].currentContext;
+    if (target != null) Scrollable.ensureVisible(target);
+  }
+
+  Future<void> _showDay(DateTime day) async {
+    _openAt = day;
+    if (_pull.value > 0) _scrollTo(day);
+    await PullDownPanel.settle(_pull, down: true);
+    _openAt = null;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = AppPalette.of(context);
+    final now = widget.clock();
+    final weekStart = _weekStart ?? weekStartOf(now);
+    final entries = [
+      for (final day in daysOfWeek(weekStart))
+        entriesOn(
+          day,
+          reminders: widget.reminders,
+          history: widget.history,
+          now: now,
+        ),
+    ];
+
+    return GradientBackground(
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
+        body: SafeArea(
+          bottom: false,
+          child: Column(
+            children: [
+              _Header(onLog: widget.onLog, onSettings: widget.onSettings),
+              ?widget.banner,
+              WeekSwipe(
+                onWeekChange: _changeWeek,
+                child: WeekStrip(
+                  weekStart: weekStart,
+                  entries: entries,
+                  today: now,
+                  onDayTap: _showDay,
+                  onWeekChange: _changeWeek,
+                  onToday: () => _showWeek(null),
+                ),
+              ),
+              Expanded(
+                child: AnimatedBuilder(
+                  animation: _pull,
+                  // Back returns to the cards before it leaves the app.
+                  builder: (context, child) => PopScope(
+                    canPop: _pull.value == 0,
+                    onPopInvokedWithResult: (didPop, _) {
+                      if (!didPop) PullDownPanel.settle(_pull, down: false);
+                    },
+                    child: child!,
+                  ),
+                  child: PullDownPanel(
+                    controller: _pull,
+                    color: palette.panel,
+                    backdrop: WeekSwipe(
+                      onWeekChange: _changeWeek,
+                      child: WeekAgenda(
+                        weekStart: weekStart,
+                        entries: entries,
+                        today: now,
+                        dayKeys: _dayKeys,
+                        hasUndated: widget.reminders.any(
+                          (r) =>
+                              r.enabled &&
+                              !r.conditions.any((c) => c is TimeCondition),
+                        ),
+                        onAdd: (date) => widget.onCreate((
+                          delivery: _tab,
+                          trigger: ConditionType.time,
+                          date: date,
+                        )),
+                        onOpen: widget.onOpen,
+                      ),
+                    ),
+                    header: FolderTabs(
+                      labels: const ['Reminders', 'Alarms'],
+                      badges: [
+                        for (final d in Delivery.values)
+                          widget.reminders
+                              .where((r) => r.enabled && r.delivery == d)
+                              .length,
+                      ],
+                      selected: _tab.index,
+                      color: palette.panel,
+                      onSelected: (i) {
+                        setState(() => _tab = Delivery.values[i]);
+                        PullDownPanel.settle(_pull, down: false);
+                      },
+                    ),
+                    body: widget.loaded
+                        ? _list(context, now)
+                        : const Center(child: CircularProgressIndicator()),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _list(BuildContext context, DateTime now) {
+    final theme = Theme.of(context);
+    final items = widget.reminders.where((r) => r.delivery == _tab).toList();
+    final isAlarm = _tab == Delivery.alarm;
+    final active = items.where((r) => r.enabled).length;
+
+    return ListView.builder(
+      key: PageStorageKey(_tab),
+      padding: EdgeInsets.fromLTRB(
+        16,
+        12,
+        16,
+        24 + MediaQuery.paddingOf(context).bottom,
+      ),
+      itemCount: items.length + 1,
+      itemBuilder: (context, i) {
+        if (i > 0) {
+          final r = items[i - 1];
+          return ReminderCard(
+            reminder: r,
+            now: now,
+            onTap: () => widget.onOpen(r),
+            onToggle: (v) => widget.onToggle(r, v),
+            onDelete: () => widget.onDelete(r),
+          );
+        }
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 12,
+          children: [
+            Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Text(
+                  isAlarm ? 'Your alarms' : 'Your reminders',
+                  style: theme.textTheme.headlineSmall?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                Text('$active Active', style: theme.textTheme.titleMedium),
+              ],
+            ),
+            _CreateBar(delivery: _tab, onCreate: widget.onCreate),
+            if (items.isEmpty)
+              Padding(
+                padding: const EdgeInsets.all(24),
+                child: Text(
+                  'No ${isAlarm ? 'alarms' : 'reminders'} yet. Create one '
+                  'triggered by time, location, Wi-Fi or battery.',
+                  textAlign: TextAlign.center,
+                ),
+              ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+class _Header extends StatelessWidget {
+  const _Header({required this.onLog, required this.onSettings});
+
+  final VoidCallback onLog;
+  final VoidCallback onSettings;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+      child: Row(
+        spacing: 8,
+        children: [
+          Expanded(
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 20,
+                  vertical: 10,
+                ),
+                decoration: ShapeDecoration(
+                  color: theme.colorScheme.surface,
+                  shape: const StadiumBorder(),
+                ),
+                child: Text(
+                  'Remind Me',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ),
+          ),
+          CircleButton(
+            icon: Icons.bug_report_outlined,
+            tooltip: 'Diagnostic log',
+            onPressed: onLog,
+          ),
+          CircleButton(
+            icon: Icons.settings_outlined,
+            tooltip: 'Settings',
+            onPressed: onSettings,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _CreateBar extends StatelessWidget {
+  const _CreateBar({required this.delivery, required this.onCreate});
+
+  final Delivery delivery;
+  final ValueChanged<NewItem> onCreate;
+
+  void _create(ConditionType? trigger) =>
+      onCreate((delivery: delivery, trigger: trigger, date: null));
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Container(
+      padding: const EdgeInsets.all(6),
+      decoration: ShapeDecoration(
+        color: theme.colorScheme.surface,
+        shape: const StadiumBorder(),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: TextButton(
+              style: TextButton.styleFrom(
+                padding: const EdgeInsets.symmetric(horizontal: 4),
+              ),
+              onPressed: () => _create(null),
+              // Shrinks rather than cutting the word off on narrow screens.
+              child: const FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Row(
+                  spacing: 4,
+                  children: [Icon(Icons.add, size: 18), Text('Create')],
+                ),
+              ),
+            ),
+          ),
+          for (final type in ConditionType.values)
+            CircleButton(
+              icon: iconFor(type),
+              tooltip: 'New with ${labelFor(type)}',
+              color: AppPalette.of(context).forTrigger(type),
+              size: 40,
+              onPressed: () => _create(type),
+            ),
+        ],
+      ),
+    );
+  }
+}

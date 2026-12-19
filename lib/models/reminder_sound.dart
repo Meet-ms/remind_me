@@ -2,11 +2,12 @@ import '../utils/stable_hash.dart';
 
 enum SoundKind { defaultSound, ringtone, file }
 
-/// The sound played when a reminder fires.
+/// A sound played when a reminder fires.
 ///
-/// [uri] is a `content://` URI the system can read (used for notifications).
-/// [path] is a local file (used by the alarm player, which cannot read
-/// content URIs). Either may be null for [SoundKind.defaultSound].
+/// [uri] is what notifications use: a `content://` URI on Android, and the
+/// name of a file in `Library/Sounds` on iOS. [path] is a local file, used by
+/// the Android alarm player, which cannot read content URIs. Either may be null
+/// for [SoundKind.defaultSound].
 class ReminderSound {
   const ReminderSound({
     this.kind = SoundKind.defaultSound,
