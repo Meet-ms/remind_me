@@ -51,6 +51,14 @@
 	<string>Remind Me uses your location to set places for reminders and to know when you arrive or leave.</string>
 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
 	<string>Remind Me uses your location in the background so place reminders go off when you arrive or leave, even when the app is closed.</string>
+	<key>BGTaskSchedulerPermittedIdentifiers</key>
+	<array>
+		<string>com.example.remindMe.refresh</string>
+	</array>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>fetch</string>
+	</array>
 	<key>UIApplicationSupportsIndirectInputEvents</key>
 	<true/>
 	<key>UILaunchStoryboardName</key>

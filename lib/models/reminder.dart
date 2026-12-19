@@ -61,6 +61,11 @@ class Reminder {
   /// can miss a region crossed at speed).
   bool get needsPolling => conditions.isNotEmpty;
 
+  /// True if only the clock decides when this fires, so it can be scheduled
+  /// ahead of time.
+  bool get isTimeOnly =>
+      conditions.isNotEmpty && conditions.every((c) => c is TimeCondition);
+
   bool evaluate(SensorSnapshot snapshot) {
     if (conditions.isEmpty) return false;
     return combinator == Combinator.all

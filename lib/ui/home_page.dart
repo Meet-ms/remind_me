@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -30,6 +31,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   bool _loaded = false;
   bool _missingBackgroundLocation = false;
   StreamSubscription<Object?>? _serviceSub;
+  Future<void> _lastSync = Future.value();
+
+  bool get _isIos => defaultTargetPlatform == TargetPlatform.iOS;
 
   @override
   void initState() {
@@ -51,7 +55,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
-      _reload();
+      // Nothing polls on iOS, so check triggers (and permissions changed in
+      // the settings) whenever the app is opened.
+      _reload().then((_) async {
+        if (_isIos) await _syncRuntime(await _store.load(), quiet: true);
+      });
       unawaited(SensorService().currentWifiName());
     }
   }
@@ -61,7 +69,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     final needsLocation = list.any(
       (r) =>
           r.enabled &&
-          r.conditions.any((c) => c.type == ConditionType.location),
+          r.conditions.any(
+            (c) =>
+                c.type == ConditionType.location ||
+                // iOS hides the network name in the background without it.
+                (_isIos && c.type == ConditionType.wifi),
+          ),
     );
     final missing =
         needsLocation && !await PermissionService.hasBackgroundLocation();
@@ -81,8 +94,14 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 
   /// Brings geofences, the polling service and notification channels in step
   /// with the saved reminders, then evaluates once so new reminders get a
-  /// baseline.
-  Future<void> _syncRuntime(List<Reminder> list) async {
+  /// baseline. Calls run one at a time.
+  Future<void> _syncRuntime(List<Reminder> list, {bool quiet = false}) {
+    final sync = _lastSync.then((_) => _doSync(list, quiet));
+    _lastSync = sync.then<void>((_) {}, onError: (_) {});
+    return sync;
+  }
+
+  Future<void> _doSync(List<Reminder> list, bool quiet) async {
     final geofencesOk = await GeofenceService.sync(list);
     await MonitorService.sync(list);
     await NotificationService.instance.pruneChannels(list);
@@ -90,7 +109,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     final usesLocation = list.any(
       (r) => r.enabled && r.locationConditions.isNotEmpty,
     );
-    if (!geofencesOk && usesLocation) {
+    if (!quiet && !geofencesOk && usesLocation) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text(
@@ -184,8 +203,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
               children: [
                 if (_missingBackgroundLocation)
                   MaterialBanner(
-                    content: const Text(
-                      'Location reminders need “Allow all the time” location access to work when the app is closed.',
+                    content: Text(
+                      _isIos
+                          ? 'Location and Wi-Fi reminders need “Always” location access to work when the app is closed.'
+                          : 'Location reminders need “Allow all the time” location access to work when the app is closed.',
                     ),
                     actions: [
                       TextButton(

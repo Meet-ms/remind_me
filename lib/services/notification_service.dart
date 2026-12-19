@@ -1,8 +1,11 @@
 import 'dart:convert';
 
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:flutter_timezone/flutter_timezone.dart';
+import 'package:timezone/data/latest_all.dart' as tz_data;
 import 'package:timezone/timezone.dart' as tz;
 
+import '../engine/time_schedule.dart';
 import '../models/reminder.dart';
 import '../models/reminder_sound.dart';
 import '../utils/stable_hash.dart';
@@ -11,6 +14,7 @@ const snoozeDuration = Duration(minutes: 10);
 
 const _snoozeActionId = 'snooze';
 const _doneActionId = 'done';
+const _iosCategoryId = 'reminder';
 
 /// Compact copy of what is needed to show a reminder again (snooze), kept in
 /// the notification payload so it works even if the reminder was deleted.
@@ -75,8 +79,26 @@ class NotificationService {
   Future<void> init() async {
     if (_ready) return;
     await _plugin.initialize(
-      settings: const InitializationSettings(
-        android: AndroidInitializationSettings('@mipmap/ic_launcher'),
+      settings: InitializationSettings(
+        android: const AndroidInitializationSettings('@mipmap/ic_launcher'),
+        // Permission is requested when a reminder is saved, not here.
+        iOS: DarwinInitializationSettings(
+          requestAlertPermission: false,
+          requestSoundPermission: false,
+          requestBadgePermission: false,
+          notificationCategories: [
+            DarwinNotificationCategory(
+              _iosCategoryId,
+              actions: [
+                DarwinNotificationAction.plain(
+                  _snoozeActionId,
+                  'Snooze 10 min',
+                ),
+                DarwinNotificationAction.plain(_doneActionId, 'Done'),
+              ],
+            ),
+          ],
+        ),
       ),
       onDidReceiveNotificationResponse: _handleResponse,
       onDidReceiveBackgroundNotificationResponse: notificationBackgroundHandler,
@@ -108,6 +130,11 @@ class NotificationService {
 
   Future<void> requestPermission() async {
     await init();
+    await _plugin
+        .resolvePlatformSpecificImplementation<
+          IOSFlutterLocalNotificationsPlugin
+        >()
+        ?.requestPermissions(alert: true, sound: true);
     await _android?.requestNotificationsPermission();
     // Needed to schedule exact snoozes; falls back to inexact if refused.
     await _android?.requestExactAlarmsPermission();
@@ -121,6 +148,7 @@ class NotificationService {
         ? '$_soundChannelPrefix${sound.channelSuffix}'
         : defaultChannelId;
     return NotificationDetails(
+      iOS: const DarwinNotificationDetails(categoryIdentifier: _iosCategoryId),
       android: AndroidNotificationDetails(
         channelId,
         custom ? 'Reminders (${sound.label})' : 'Reminders',
@@ -174,6 +202,42 @@ class NotificationService {
       await schedule(AndroidScheduleMode.exactAllowWhileIdle);
     } catch (_) {
       await schedule(AndroidScheduleMode.inexactAllowWhileIdle);
+    }
+  }
+
+  /// Schedules a time reminder with iOS ahead of time.
+  Future<void> schedulePlanned(PlannedNotification p) async {
+    await init();
+    final r = p.reminder;
+    await _plugin.zonedSchedule(
+      id: idFor(p.key),
+      title: r.title,
+      body: r.note.isEmpty ? 'Reminder triggered' : r.note,
+      scheduledDate: tz.TZDateTime.from(p.at, await _localZone()),
+      notificationDetails: _details(r.sound),
+      androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
+      matchDateTimeComponents: switch (p.repeat) {
+        PlanRepeat.none => null,
+        PlanRepeat.daily => DateTimeComponents.time,
+        PlanRepeat.weekly => DateTimeComponents.dayOfWeekAndTime,
+      },
+      payload: _Payload.of(r).encode(),
+    );
+  }
+
+  /// Looked up each time, as the user may have travelled since.
+  static Future<tz.Location> _localZone() async {
+    if (!tz.timeZoneDatabase.isInitialized) tz_data.initializeTimeZones();
+    final zone = await FlutterTimezone.getLocalTimezone();
+    return tz.getLocation(zone.identifier);
+  }
+
+  /// Cancels those of [ids] not delivered yet; shown ones stay visible.
+  Future<void> cancelPending(Set<int> ids) async {
+    if (ids.isEmpty) return;
+    await init();
+    for (final n in await _plugin.pendingNotificationRequests()) {
+      if (ids.contains(n.id)) await _plugin.cancel(id: n.id);
     }
   }
 

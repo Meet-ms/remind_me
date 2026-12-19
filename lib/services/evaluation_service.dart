@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart';
+
 import '../engine/evaluation_log.dart';
 import '../engine/reminder_engine.dart';
 import '../models/condition.dart';
@@ -5,18 +7,27 @@ import '../models/reminder.dart';
 import 'alarm_service.dart';
 import 'app_log.dart';
 import 'geofence_service.dart';
+import 'ios_time_scheduler.dart';
 import 'notification_service.dart';
 import 'reminder_store.dart';
 import 'sensor_service.dart';
 
-Future<void> deliver(Reminder r) => r.delivery == Delivery.alarm
+bool get _isIos => defaultTargetPlatform == TargetPlatform.iOS;
+
+/// Whether the OS shows the notification of [r] by itself (see
+/// [IosTimeScheduler]), so delivering it here would show it twice.
+bool isDeliveredByOs(Reminder r) => _isIos && r.isTimeOnly;
+
+/// iOS may not let an alarm ring with the app closed, so a notification is
+/// shown there instead.
+Future<void> deliver(Reminder r) => r.delivery == Delivery.alarm && !_isIos
     ? AlarmService.ring(r)
     : NotificationService.instance.show(r);
 
 /// Stops anything still showing or pending for [r] (deleted/disabled).
 Future<void> dismissDelivery(Reminder r) async {
   await NotificationService.instance.cancelFor(r.id);
-  await AlarmService.stop(r.id);
+  if (!_isIos) await AlarmService.stop(r.id);
 }
 
 Future<void> _lastPass = Future.value();
@@ -71,6 +82,7 @@ Future<List<Reminder>> _evaluate(String reason) async {
     _logPass(reason, reminders, result, snapshot, needed);
 
     for (final r in result.fired) {
+      if (isDeliveredByOs(r)) continue;
       try {
         await deliver(r);
         AppLog.log(tag, 'delivered "${r.title}" via ${r.delivery.name}');
@@ -83,6 +95,8 @@ Future<List<Reminder>> _evaluate(String reason) async {
     if (result.fired.any((r) => !r.repeat)) {
       await GeofenceService.sync(merged);
     }
+    // Tops up reminders whose notifications are planned one by one.
+    if (_isIos) await IosTimeScheduler.sync(merged);
     AppLog.log(tag, 'pass ($reason) done in ${clock.elapsedMilliseconds} ms');
     return merged;
   } catch (e, st) {

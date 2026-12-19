@@ -2,6 +2,34 @@
 
 Record of what has been developed so far. Newest first. Update this file with each change.
 
+## [Unreleased] – 2026-12-19 · Working iOS triggers
+
+iOS only. Android behaviour is unchanged.
+
+| Trigger | iOS, app closed |
+|---|---|
+| Location | Region events (needs "Always" location) |
+| Time only | Notification scheduled with iOS in advance |
+| Wi-Fi, battery | Background refresh when iOS allows it, possibly hours apart |
+| Mixed | Re-checked on region events, background refresh or opening the app |
+
+### Fixed
+- **Reminders could not be saved on iOS.** The notification plugin was set up for Android only and threw an error on iOS.
+- **False "not connected to Wi-Fi" triggers on iOS.** A network name hidden by iOS counted as disconnected. It now counts as unknown, and reminders using it wait until it can be read.
+
+### Added
+- **Time reminders with the app closed** (`lib/services/ios_time_scheduler.dart`, `lib/engine/time_schedule.dart`). At most 60 notifications are pending at once (iOS allows 64). Reminders with several time triggers are topped up whenever the app runs.
+- **Background refresh** (`lib/services/ios_refresh_service.dart`), requested only while a Wi-Fi, battery or mixed reminder is on. The Wi-Fi and battery editors say that checks can be late.
+- Opening the app re-checks all triggers.
+- The location access banner also appears for Wi-Fi reminders.
+- **Project setup:** `fetch` background mode and task identifier in `Info.plist`, `Runner.entitlements` for reading the Wi-Fi name, and plugin set-up in `AppDelegate.swift`.
+- Dependencies: `workmanager` and `flutter_timezone`. They are also bundled into the Android app, which does not use them.
+
+### Limits
+- Covered by unit tests only. Not yet built or run on iOS, which needs a Mac.
+- Signing needs the "Access Wi-Fi Information" capability enabled for the app ID in the Apple developer account.
+- Alarm-style reminders are shown as normal notifications, and only the default sound is available.
+
 ## [Unreleased] – 2026-12-13 · Known networks in the Wi-Fi trigger
 
 ### Added

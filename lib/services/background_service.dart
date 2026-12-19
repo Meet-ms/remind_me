@@ -8,6 +8,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../models/reminder.dart';
 import 'app_log.dart';
 import 'evaluation_service.dart';
+import 'ios_refresh_service.dart';
+import 'ios_time_scheduler.dart';
 import 'location_monitor.dart';
 import 'notification_service.dart';
 import 'permission_service.dart';
@@ -88,7 +90,13 @@ class MonitorService {
   /// Starts the service when an enabled reminder needs it, stops it
   /// otherwise, and asks a running service to re-check straight away.
   static Future<void> sync(List<Reminder> reminders) async {
-    // The service is Android-only; iOS has no equivalent background process.
+    // iOS has no equivalent background process: time reminders are scheduled
+    // ahead, and the rest relies on region events and background refresh.
+    if (defaultTargetPlatform == TargetPlatform.iOS) {
+      await IosTimeScheduler.sync(reminders);
+      await IosRefreshService.sync(reminders);
+      return;
+    }
     if (defaultTargetPlatform != TargetPlatform.android) return;
     final active = reminders.where((r) => r.enabled && r.needsPolling);
     final shouldRun = active.isNotEmpty;

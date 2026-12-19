@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:material_ui/material_ui.dart';
 
 import '../engine/wifi_networks.dart';
@@ -83,6 +84,26 @@ class _EditorShell extends StatelessWidget {
         ),
         FilledButton(onPressed: onSave, child: const Text('Done')),
       ],
+    );
+  }
+}
+
+/// Warns on iOS, where the app can't check this trigger at a set time.
+class _IosDelayNote extends StatelessWidget {
+  const _IosDelayNote();
+
+  @override
+  Widget build(BuildContext context) {
+    if (defaultTargetPlatform != TargetPlatform.iOS) {
+      return const SizedBox.shrink();
+    }
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: Text(
+        'While the app is closed, iOS decides when this is checked. It can be '
+        'hours late, and short changes can be missed.',
+        style: Theme.of(context).textTheme.bodySmall,
+      ),
     );
   }
 }
@@ -404,6 +425,7 @@ class _WifiEditorState extends State<_WifiEditor> {
               },
             ),
           ),
+          const _IosDelayNote(),
         ],
       ),
     );
@@ -498,6 +520,7 @@ class _BatteryEditorState extends State<_BatteryEditor> {
               onChanged: (v) => setState(() => _level = v),
             ),
           ],
+          const _IosDelayNote(),
         ],
       ),
     );

@@ -1,4 +1,5 @@
 import 'package:battery_plus/battery_plus.dart';
+import 'package:flutter/foundation.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:network_info_plus/network_info_plus.dart';
 
@@ -22,6 +23,7 @@ class SensorService {
   Future<SensorSnapshot> read(Set<ConditionType> needed) async {
     Map<String, bool> geofences = const {};
     String? ssid;
+    var wifiReadable = true;
     int? level;
     bool? charging;
 
@@ -30,6 +32,7 @@ class SensorService {
     }
     if (needed.contains(ConditionType.wifi)) {
       ssid = await currentWifiName();
+      wifiReadable = ssid != null || await _missingWifiMeansDisconnected();
     }
 
     if (needed.contains(ConditionType.battery)) {
@@ -44,9 +47,23 @@ class SensorService {
       now: DateTime.now(),
       geofenceInside: geofences,
       wifiSsid: ssid,
+      wifiReadable: wifiReadable,
       batteryLevel: level,
       isCharging: charging,
     );
+  }
+
+  /// iOS hides the network name without location access, or if the build
+  /// lacks the Wi-Fi entitlement (the only sign of which is never having seen
+  /// a name). Neither may look like a disconnection.
+  static Future<bool> _missingWifiMeansDisconnected() async {
+    if (defaultTargetPlatform != TargetPlatform.iOS) return true;
+    try {
+      return await locationProblem() == null &&
+          (await WifiHistoryStore().load()).isNotEmpty;
+    } catch (_) {
+      return false;
+    }
   }
 
   static String? _cleanSsid(String? raw) {

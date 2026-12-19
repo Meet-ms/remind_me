@@ -1,6 +1,9 @@
 import Flutter
 import UIKit
+import UserNotifications
+import flutter_local_notifications
 import native_geofence
+import workmanager_apple
 
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
@@ -8,12 +11,22 @@ import native_geofence
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
   ) -> Bool {
-    // Used by plugin: native_geofence. Must stay here (not in
-    // didInitializeImplicitFlutterEngine) because a geofence event can launch
-    // the app without a UI scene.
+    // These plugins run Dart in their own engine. They must be set up here
+    // (not in didInitializeImplicitFlutterEngine) because a geofence event or
+    // background refresh can launch the app without a UI scene.
     NativeGeofencePlugin.setPluginRegistrantCallback { registry in
       GeneratedPluginRegistrant.register(with: registry)
     }
+    WorkmanagerPlugin.setPluginRegistrantCallback { registry in
+      GeneratedPluginRegistrant.register(with: registry)
+    }
+    FlutterLocalNotificationsPlugin.setPluginRegistrantCallback { registry in
+      GeneratedPluginRegistrant.register(with: registry)
+    }
+    // iOS requires this before launch finishes.
+    WorkmanagerPlugin.registerLaunchHandlers()
+
+    UNUserNotificationCenter.current().delegate = self
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
   }
 

@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:material_ui/material_ui.dart';
 
 import '../models/condition.dart';
@@ -25,6 +26,8 @@ class _EditReminderPageState extends State<EditReminderPage> {
   late Delivery _delivery;
   late ReminderSound _sound;
   bool _pickingSound = false;
+
+  bool get _isIos => defaultTargetPlatform == TargetPlatform.iOS;
 
   @override
   void initState() {
@@ -268,25 +271,30 @@ class _EditReminderPageState extends State<EditReminderPage> {
             ),
             const SizedBox(height: 4),
             Text(
-              _delivery == Delivery.alarm
+              _delivery == Delivery.alarm && _isIos
+                  ? 'Shown as a normal notification, because iOS may not let '
+                        'an alarm ring while the app is closed.'
+                  : _delivery == Delivery.alarm
                   ? 'Rings loudly over the lock screen until you tap Done or Snooze.'
                   : 'A normal notification with Snooze and Done buttons.',
               style: theme.textTheme.bodySmall,
             ),
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              leading: const Icon(Icons.music_note_outlined),
-              title: const Text('Sound'),
-              subtitle: Text(_sound.label),
-              trailing: _pickingSound
-                  ? const SizedBox(
-                      width: 20,
-                      height: 20,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : const Icon(Icons.chevron_right),
-              onTap: _pickingSound ? null : _chooseSound,
-            ),
+            // Choosing a sound is only implemented for Android.
+            if (!_isIos)
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.music_note_outlined),
+                title: const Text('Sound'),
+                subtitle: Text(_sound.label),
+                trailing: _pickingSound
+                    ? const SizedBox(
+                        width: 20,
+                        height: 20,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.chevron_right),
+                onTap: _pickingSound ? null : _chooseSound,
+              ),
           ],
         ),
       ),

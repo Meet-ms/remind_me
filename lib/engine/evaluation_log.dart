@@ -10,7 +10,12 @@ String describeSnapshot(SensorSnapshot s, Set<ConditionType> needed) {
     parts.add('regions=${s.geofenceInside.length} (inside=$inside)');
   }
   if (needed.contains(ConditionType.wifi)) {
-    parts.add('wifi=${s.wifiSsid == null ? 'none' : 'connected'}');
+    final wifi = !s.wifiReadable
+        ? 'unreadable'
+        : s.wifiSsid == null
+        ? 'none'
+        : 'connected';
+    parts.add('wifi=$wifi');
   }
   if (needed.contains(ConditionType.battery)) {
     parts.add('battery=${s.batteryLevel}% charging=${s.isCharging}');

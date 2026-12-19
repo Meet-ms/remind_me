@@ -85,11 +85,17 @@ class AppLog {
   static Future<LogFile> _open() => _file ??= getApplicationDocumentsDirectory()
       .then((d) => LogFile(Directory(p.join(d.path, 'logs'))));
 
+  static Future<void> _pending = Future.value();
+
   static void log(String tag, String message) {
     final line = formatLogLine(DateTime.now(), source, tag, message);
     debugPrint(line);
-    unawaited(_open().then((f) => f.write(line)).catchError((Object _) {}));
+    _pending = _open().then((f) => f.write(line)).catchError((Object _) {});
   }
+
+  /// Completes once everything logged so far is in the file. Await it before
+  /// a background isolate ends, or the last lines are lost.
+  static Future<void> flush() => _pending;
 
   static Future<String> read() async => (await _open()).readAll();
 

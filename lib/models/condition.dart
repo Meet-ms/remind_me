@@ -10,6 +10,7 @@ class SensorSnapshot {
     this.longitude,
     this.geofenceInside = const {},
     this.wifiSsid,
+    this.wifiReadable = true,
     this.batteryLevel,
     this.isCharging,
   });
@@ -22,6 +23,10 @@ class SensorSnapshot {
   /// native geofence events.
   final Map<String, bool> geofenceInside;
   final String? wifiSsid;
+
+  /// False when the OS hides the network name, so a null [wifiSsid] does not
+  /// mean "not connected". Only detected on iOS.
+  final bool wifiReadable;
   final int? batteryLevel;
   final bool? isCharging;
 
@@ -238,6 +243,9 @@ class WifiCondition extends Condition {
 
   @override
   ConditionType get type => ConditionType.wifi;
+
+  @override
+  bool isKnown(SensorSnapshot s) => s.wifiReadable;
 
   @override
   bool isSatisfied(SensorSnapshot s) {
