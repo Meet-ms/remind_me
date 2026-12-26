@@ -1,5 +1,6 @@
 import '../models/condition.dart';
 import '../models/reminder.dart';
+import '../models/tracked_session.dart';
 import '../models/trigger_record.dart';
 import 'time_schedule.dart';
 
@@ -24,6 +25,10 @@ enum EntryKind {
   /// Active with no set time: a location, Wi-Fi or battery trigger can set it
   /// off at any moment of the day.
   anyTime,
+
+  /// A workout or drive was tracked from [CalendarEntry.at] (see
+  /// [CalendarEntry.session]).
+  tracked,
 }
 
 /// Something shown on a calendar day.
@@ -36,6 +41,7 @@ class CalendarEntry {
     this.conditional = false,
     this.triggers = '',
     this.reminder,
+    this.session,
   });
 
   final String title;
@@ -54,9 +60,15 @@ class CalendarEntry {
   /// The reminder behind the entry; null for history.
   final Reminder? reminder;
 
+  /// The session of an [EntryKind.tracked] entry.
+  final SessionSummary? session;
+
   /// True for what happened, or didn't, on a day that is over or earlier
   /// today.
-  bool get isPast => kind == EntryKind.wentOff || kind == EntryKind.missed;
+  bool get isPast =>
+      kind == EntryKind.wentOff ||
+      kind == EntryKind.missed ||
+      kind == EntryKind.tracked;
 }
 
 /// A span in which the time triggers of a reminder hold: from [start], when
@@ -78,12 +90,14 @@ typedef TimeWindow = ({DateTime start, DateTime end});
 ///   when the reminder was last switched on count, and none if
 ///   [recordedSince] is null. They are worked out from the reminder's current
 ///   triggers, so deleted reminders have none.
+/// - Every day lists the workouts and drives tracked from it ([sessions]).
 List<CalendarEntry> entriesOn(
   DateTime day, {
   required Iterable<Reminder> reminders,
   required Iterable<TriggerRecord> history,
   required DateTime now,
   DateTime? recordedSince,
+  Iterable<SessionSummary> sessions = const [],
 }) {
   final dayStart = DateTime(day.year, day.month, day.day);
   final dayEnd = DateTime(day.year, day.month, day.day + 1);
@@ -144,6 +158,20 @@ List<CalendarEntry> entriesOn(
       final over = !w.end.isAfter(now);
       entries.add(
         entry(over ? EntryKind.missed : EntryKind.scheduled, at: w.start),
+      );
+    }
+  }
+
+  for (final s in sessions) {
+    if (onDay(s.startedAt)) {
+      entries.add(
+        CalendarEntry(
+          title: s.title,
+          delivery: Delivery.notification,
+          kind: EntryKind.tracked,
+          at: s.startedAt,
+          session: s,
+        ),
       );
     }
   }

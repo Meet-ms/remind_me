@@ -8,7 +8,9 @@ import 'package:material_ui/material_ui.dart';
 import 'services/alarm_service.dart';
 import 'services/app_log.dart';
 import 'services/background_service.dart';
+import 'services/notification_service.dart';
 import 'ui/home_page.dart';
+import 'ui/notification_routes.dart';
 import 'ui/ring_page.dart';
 import 'ui/theme/app_theme.dart';
 
@@ -22,6 +24,11 @@ Future<void> main() async {
     await AlarmService.ensureInit();
     _showRingPageWhileRinging();
   }
+  // Track, Stop and the like on notifications, while the app is running.
+  NotificationService.onOpenApp = (tap) {
+    final navigator = navigatorKey.currentState;
+    if (navigator != null) unawaited(openNotificationTap(navigator, tap));
+  };
   LicenseRegistry.addLicense(() async* {
     yield LicenseEntryWithLineBreaks([
       'Urbanist',

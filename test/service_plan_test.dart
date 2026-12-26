@@ -187,4 +187,25 @@ void main() {
       expect(action(needed, running: true), ServiceAction.evaluate);
     });
   });
+  group('tracking', () {
+    test('runs the service with location while a session is tracked', () {
+      final plan = ServicePlan([], tracking: true);
+      expect(plan.shouldRun, isTrue);
+      expect(plan.usesLocation, isTrue);
+      final withBattery = ServicePlan([
+        _r([_battery]),
+      ], tracking: true);
+      expect(withBattery.usesLocation, isTrue);
+    });
+
+    test('changes nothing when not tracking', () {
+      expect(ServicePlan([]).shouldRun, isFalse);
+      expect(
+        ServicePlan([
+          _r([_battery]),
+        ]).usesLocation,
+        isFalse,
+      );
+    });
+  });
 }

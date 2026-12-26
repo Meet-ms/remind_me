@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../engine/activity_keywords.dart';
+import '../models/activity.dart';
 import '../models/condition.dart';
 import '../models/reminder.dart';
 import 'condition_editors.dart';
@@ -26,6 +28,7 @@ class _EditReminderPageState extends State<EditReminderPage> {
   late Combinator _combinator;
   late bool _repeat;
   late Delivery _delivery;
+  LocationCondition? _place;
 
   @override
   void initState() {
@@ -37,6 +40,7 @@ class _EditReminderPageState extends State<EditReminderPage> {
     _combinator = i.combinator;
     _repeat = i.repeat;
     _delivery = i.delivery;
+    _place = i.activity?.place;
   }
 
   @override
@@ -77,6 +81,8 @@ class _EditReminderPageState extends State<EditReminderPage> {
       return;
     }
     final i = widget.initial;
+    final kind = activityFor(_title.text);
+    final place = _place;
     Navigator.pop(
       context,
       Reminder(
@@ -92,6 +98,9 @@ class _EditReminderPageState extends State<EditReminderPage> {
         // Saving switches the reminder on; an edit of an active one doesn't
         // restart it.
         activeSince: i.enabled ? i.activeSince : DateTime.now(),
+        activity: kind != null && place != null
+            ? ActivityPlan(kind: kind, place: place)
+            : null,
       ),
     );
   }
@@ -114,6 +123,8 @@ class _EditReminderPageState extends State<EditReminderPage> {
               decoration: const InputDecoration(labelText: 'Remind me to…'),
               validator: (v) =>
                   (v == null || v.trim().isEmpty) ? 'Enter a title' : null,
+              // A workout or drive in the title shows its place below.
+              onChanged: (_) => setState(() {}),
             ),
             const SizedBox(height: 12),
             TextFormField(
@@ -121,6 +132,24 @@ class _EditReminderPageState extends State<EditReminderPage> {
               decoration: const InputDecoration(labelText: 'Note (optional)'),
               maxLines: 2,
             ),
+            if (activityFor(_title.text) case final activity?) ...[
+              const SizedBox(height: 24),
+              Text(
+                '${activityPlaceLabel(activity)} (optional)',
+                style: theme.textTheme.titleMedium,
+              ),
+              const SizedBox(height: 4),
+              Text(
+                activityPlaceHint(activity),
+                style: theme.textTheme.bodySmall,
+              ),
+              const SizedBox(height: 8),
+              ActivityPlaceField(
+                kind: activity,
+                place: _place,
+                onChanged: (p) => setState(() => _place = p),
+              ),
+            ],
             const SizedBox(height: 24),
             Text('Triggers', style: theme.textTheme.titleMedium),
             const SizedBox(height: 8),

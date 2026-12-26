@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../engine/activity_keywords.dart';
+import '../models/activity.dart';
 import '../models/condition.dart';
 import '../models/reminder.dart';
 import 'condition_editors.dart';
@@ -7,8 +9,10 @@ import 'reminder_fields.dart';
 import 'theme/app_theme.dart';
 import 'widgets/app_scaffold.dart';
 
-/// The screens of [NewReminderPage], in order. Only [note] can be skipped.
-enum _Step { title, note, triggers, repeat, delivery }
+/// The screens of [NewReminderPage], in order. [place] is only shown when
+/// the title mentions a workout or a drive. Only [place] and [note] can be
+/// skipped.
+enum _Step { title, place, note, triggers, repeat, delivery }
 
 /// Creates a reminder one field per screen. Pops with the new [Reminder].
 ///
@@ -47,6 +51,16 @@ class _NewReminderPageState extends State<NewReminderPage> {
   var _repeat = true;
   late var _delivery = widget.delivery;
   var _step = _Step.title;
+  LocationCondition? _place;
+
+  /// The workout or drive the title is about, if any.
+  ActivityKind? get _activity => activityFor(_title.text);
+
+  /// The screens shown, in order.
+  List<_Step> get _steps => [
+    for (final s in _Step.values)
+      if (s != _Step.place || _activity != null) s,
+  ];
 
   @override
   void initState() {
@@ -93,19 +107,22 @@ class _NewReminderPageState extends State<NewReminderPage> {
   bool get _canContinue => switch (_step) {
     _Step.title => _title.text.trim().isNotEmpty,
     _Step.triggers => _conditions.isNotEmpty,
-    _Step.note || _Step.repeat || _Step.delivery => true,
+    _Step.place || _Step.note || _Step.repeat || _Step.delivery => true,
   };
 
-  bool get _isLast => _step == _Step.values.last;
+  bool get _isLast => _step == _steps.last;
+
+  bool get _canSkip => _step == _Step.place || _step == _Step.note;
 
   Future<void> _goTo(_Step step) async {
     setState(() => _step = step);
     FocusManager.instance.primaryFocus?.unfocus();
+    final page = _steps.indexOf(step);
     if (MediaQuery.disableAnimationsOf(context)) {
-      _pages.jumpToPage(step.index);
+      _pages.jumpToPage(page);
     } else {
       await _pages.animateToPage(
-        step.index,
+        page,
         duration: _turn,
         curve: Curves.easeOutCubic,
       );
@@ -117,21 +134,32 @@ class _NewReminderPageState extends State<NewReminderPage> {
         _titleFocus.requestFocus();
       case _Step.note:
         _noteFocus.requestFocus();
-      case _Step.triggers || _Step.repeat || _Step.delivery:
+      case _Step.place || _Step.triggers || _Step.repeat || _Step.delivery:
         break;
     }
   }
 
   void _next() {
-    if (_canContinue && !_isLast) _goTo(_Step.values[_step.index + 1]);
+    final steps = _steps;
+    final i = steps.indexOf(_step);
+    if (_canContinue && i < steps.length - 1) _goTo(steps[i + 1]);
   }
 
   void _back() {
-    if (_step.index > 0) _goTo(_Step.values[_step.index - 1]);
+    final steps = _steps;
+    final i = steps.indexOf(_step);
+    if (i > 0) _goTo(steps[i - 1]);
   }
 
   void _skip() {
-    _note.clear();
+    switch (_step) {
+      case _Step.place:
+        setState(() => _place = null);
+      case _Step.note:
+        _note.clear();
+      case _Step.title || _Step.triggers || _Step.repeat || _Step.delivery:
+        return;
+    }
     _next();
   }
 
@@ -146,6 +174,8 @@ class _NewReminderPageState extends State<NewReminderPage> {
       return;
     }
     final now = DateTime.now();
+    final kind = _activity;
+    final place = _place;
     Navigator.pop(
       context,
       Reminder(
@@ -158,6 +188,10 @@ class _NewReminderPageState extends State<NewReminderPage> {
         delivery: _delivery,
         enabled: true,
         activeSince: now,
+        // A place chosen before the title changed no longer applies.
+        activity: kind != null && place != null
+            ? ActivityPlan(kind: kind, place: place)
+            : null,
       ),
     );
   }
@@ -165,6 +199,7 @@ class _NewReminderPageState extends State<NewReminderPage> {
   @override
   Widget build(BuildContext context) {
     final kind = _delivery == Delivery.alarm ? 'alarm' : 'reminder';
+    final steps = _steps;
     // The Scaffold hides the keyboard from the screens' own MediaQuery.
     final compact = MediaQuery.viewInsetsOf(context).bottom > 0;
     return PopScope(
@@ -176,21 +211,19 @@ class _NewReminderPageState extends State<NewReminderPage> {
       child: AppScaffold(
         title: 'New $kind',
         actions: [
-          if (_step == _Step.note)
-            TextButton(onPressed: _skip, child: const Text('Skip')),
+          if (_canSkip) TextButton(onPressed: _skip, child: const Text('Skip')),
           if (_isLast)
             FilledButton(onPressed: _save, child: const Text('Save')),
         ],
         body: Column(
           children: [
-            _StepProgress(step: _step.index, count: _Step.values.length),
+            _StepProgress(step: steps.indexOf(_step), count: steps.length),
             Expanded(
               child: PageView(
                 controller: _pages,
                 physics: const NeverScrollableScrollPhysics(),
                 children: [
-                  for (final s in _Step.values)
-                    _screen(context, s, compact: compact),
+                  for (final s in steps) _screen(context, s, compact: compact),
                 ],
               ),
             ),
@@ -224,6 +257,18 @@ class _NewReminderPageState extends State<NewReminderPage> {
             decoration: const InputDecoration(hintText: 'Water the plants'),
             onChanged: (_) => setState(() {}),
             onEditingComplete: _next,
+          ),
+        ],
+      ),
+      _Step.place => _StepBody(
+        compact: compact,
+        heading: activityPlaceQuestion(_activity ?? ActivityKind.workout),
+        hint: activityPlaceHint(_activity ?? ActivityKind.workout),
+        children: [
+          ActivityPlaceField(
+            kind: _activity ?? ActivityKind.workout,
+            place: _place,
+            onChanged: (p) => setState(() => _place = p),
           ),
         ],
       ),

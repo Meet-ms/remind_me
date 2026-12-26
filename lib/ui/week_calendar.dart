@@ -2,7 +2,10 @@ import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../engine/calendar.dart';
+import '../engine/track_stats.dart';
 import '../models/reminder.dart';
+import '../models/tracked_session.dart';
+import 'reminder_fields.dart';
 import 'theme/app_theme.dart';
 
 /// Monday of the week containing [day].
@@ -202,6 +205,7 @@ class WeekAgenda extends StatelessWidget {
     required this.dayKeys,
     required this.onAdd,
     required this.onOpen,
+    required this.onOpenSession,
   });
 
   final DateTime weekStart;
@@ -212,6 +216,7 @@ class WeekAgenda extends StatelessWidget {
   final List<GlobalKey> dayKeys;
   final ValueChanged<DateTime> onAdd;
   final ValueChanged<Reminder> onOpen;
+  final ValueChanged<SessionSummary> onOpenSession;
 
   @override
   Widget build(BuildContext context) {
@@ -255,7 +260,10 @@ class WeekAgenda extends StatelessWidget {
                   ),
                 ),
                 for (final e in entries[i])
-                  _EntryTile(entry: e, onOpen: onOpen),
+                  if (e.session case final session?)
+                    _SessionTile(session: session, onOpen: onOpenSession)
+                  else
+                    _EntryTile(entry: e, onOpen: onOpen),
                 if (entries[i].isEmpty)
                   Text('Nothing', style: theme.textTheme.bodySmall),
                 const SizedBox(height: 8),
@@ -285,7 +293,7 @@ class _EntryTile extends StatelessWidget {
       EntryKind.missed => "Didn't go off",
       EntryKind.anyTime => entry.triggers,
       EntryKind.scheduled when entry.conditional => 'If other triggers match',
-      EntryKind.scheduled => null,
+      EntryKind.scheduled || EntryKind.tracked => null,
     };
     return Padding(
       padding: const EdgeInsets.only(bottom: 6),
@@ -324,6 +332,60 @@ class _EntryTile extends StatelessWidget {
                   isAlarm ? Icons.alarm : Icons.notifications_outlined,
                   size: 18,
                 ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A tracked workout or drive; opens its figures and route.
+class _SessionTile extends StatelessWidget {
+  const _SessionTile({required this.session, required this.onOpen});
+
+  final SessionSummary session;
+  final ValueChanged<SessionSummary> onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final palette = AppPalette.of(context);
+    final figures = [
+      formatDistance(session.distanceMeters),
+      formatDuration(session.duration),
+      if (session.steps case final steps?) '$steps steps',
+    ].join(' · ');
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 6),
+      child: Material(
+        color: palette.battery,
+        borderRadius: BorderRadius.circular(20),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: () => onOpen(session),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            child: Row(
+              children: [
+                Text(
+                  DateFormat.Hm().format(session.startedAt),
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(session.title),
+                      Text(figures, style: theme.textTheme.bodySmall),
+                    ],
+                  ),
+                ),
+                Icon(activityIcon(session.kind), size: 18),
               ],
             ),
           ),

@@ -48,16 +48,19 @@
 		</dict>
 	</dict>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>Remind Me uses your location to set places for reminders and to know when you arrive or leave.</string>
+	<string>Remind Me uses your location to set places for reminders, to know when you arrive or leave, and to record the route of a workout or drive you track.</string>
 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
 	<string>Remind Me uses your location in the background so place reminders go off when you arrive or leave, even when the app is closed.</string>
 	<key>BGTaskSchedulerPermittedIdentifiers</key>
 	<array>
 		<string>com.example.remindMe.refresh</string>
 	</array>
+	<key>NSMotionUsageDescription</key>
+	<string>Remind Me counts your steps while it tracks a workout you started.</string>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>fetch</string>
+		<string>location</string>
 	</array>
 	<key>UIApplicationSupportsIndirectInputEvents</key>
 	<true/>

@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'activity.dart';
 import 'condition.dart';
 
 /// How multiple conditions are combined into one trigger.
@@ -21,6 +22,7 @@ class Reminder {
     this.lastState,
     this.lastTriggeredAt,
     this.activeSince,
+    this.activity,
   });
 
   final String id;
@@ -45,7 +47,12 @@ class Reminder {
   /// Null for reminders saved before this was recorded.
   final DateTime? activeSince;
 
-  /// Identifies what the user configured, ignoring runtime state.
+  /// The workout or drive the app offers to track for this reminder, set
+  /// when its title mentions one and a place was given. Not a trigger.
+  final ActivityPlan? activity;
+
+  /// Identifies what the user configured, ignoring runtime state. Reminders
+  /// without an [activity] keep the key older versions saved.
   String get definitionKey => jsonEncode({
     'title': title,
     'note': note,
@@ -53,6 +60,7 @@ class Reminder {
     'combinator': combinator.name,
     'repeat': repeat,
     'delivery': delivery.name,
+    if (activity case final a?) 'activity': a.toJson(),
   });
 
   Iterable<LocationCondition> get locationConditions =>
@@ -89,6 +97,7 @@ class Reminder {
     enabled: enabled,
     lastTriggeredAt: lastTriggeredAt,
     activeSince: enabled && !this.enabled ? now : activeSince,
+    activity: activity,
   );
 
   Reminder copyWith({
@@ -114,6 +123,7 @@ class Reminder {
     lastState: lastState ?? this.lastState,
     lastTriggeredAt: lastTriggeredAt ?? this.lastTriggeredAt,
     activeSince: activeSince ?? this.activeSince,
+    activity: activity,
   );
 
   Map<String, dynamic> toJson() => {
@@ -128,6 +138,7 @@ class Reminder {
     'lastState': lastState,
     'lastTriggeredAt': lastTriggeredAt?.toIso8601String(),
     'activeSince': activeSince?.toIso8601String(),
+    if (activity case final a?) 'activity': a.toJson(),
   };
 
   factory Reminder.fromJson(Map<String, dynamic> j) => Reminder(
@@ -150,5 +161,6 @@ class Reminder {
       final String s => DateTime.tryParse(s),
       _ => null,
     },
+    activity: ActivityPlan.fromJson(j['activity']),
   );
 }

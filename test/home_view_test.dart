@@ -60,6 +60,7 @@ Future<List<NewItem>> _pump(
         clock: () => now ?? _now,
         onCreate: created.add,
         onOpen: (_) {},
+        onOpenSession: (_) {},
         onToggle: (_, _) {},
         onDelete: (_) {},
         onSettings: () {},

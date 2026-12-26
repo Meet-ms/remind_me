@@ -24,17 +24,22 @@ class LocationMonitor {
 
   Map<String, LocationCondition> _targets = {};
   StreamSubscription<Position>? _subscription;
+  StreamSubscription<LocationFix>? _borrowed;
   TrackingProfile? _profile;
   LocationFix? _previous;
   Future<void> _queue = Future.value();
 
-  bool get isRunning => _subscription != null;
+  bool get isRunning => _subscription != null || _borrowed != null;
 
   /// Starts, retargets or stops tracking to match [reminders]. Safe to call
   /// repeatedly; it also restarts a stream that died (e.g. Location was
   /// switched off and on again).
   Future<void> update(List<Reminder> reminders) async {
-    _targets = GeofenceService.desired(reminders);
+    // Workout places are left to OS geofences: nobody passes a gym at speed,
+    // and tracking them here would keep GPS on all day.
+    _targets = GeofenceService.triggerRegions(reminders);
+    // Fixes come from a recorded session; its settings stay as they are.
+    if (_borrowed != null) return;
     if (_targets.isEmpty) {
       if (_subscription != null) _log('no location reminders; tracking off');
       return stop();
@@ -49,7 +54,32 @@ class LocationMonitor {
     _start(_profile ?? TrackingProfile.close);
   }
 
+  /// Takes positions from [fixes] instead of its own stream, while a workout
+  /// or drive is recorded: Android gives each isolate a single position
+  /// stream, with the settings of whoever opened it first. Null goes back to
+  /// its own stream at the next [update].
+  Future<void> borrow(Stream<LocationFix>? fixes) async {
+    await _borrowed?.cancel();
+    _borrowed = null;
+    if (fixes == null) {
+      _previous = null;
+      return;
+    }
+    await _stopOwn();
+    _log('positions borrowed from tracking');
+    _borrowed = fixes.listen(
+      (fix) => _queue = _queue.then((_) => _handle(fix)).catchError(_logError),
+      onError: _logError,
+    );
+  }
+
   Future<void> stop() async {
+    await _borrowed?.cancel();
+    _borrowed = null;
+    await _stopOwn();
+  }
+
+  Future<void> _stopOwn() async {
     final sub = _subscription;
     _subscription = null;
     _profile = null;
@@ -64,8 +94,18 @@ class LocationMonitor {
     _subscription =
         Geolocator.getPositionStream(locationSettings: _settingsFor(profile))
             .listen(
-              (p) =>
-                  _queue = _queue.then((_) => _handle(p)).catchError(_logError),
+              (p) => _queue = _queue
+                  .then(
+                    (_) => _handle(
+                      LocationFix(
+                        lat: p.latitude,
+                        lon: p.longitude,
+                        accuracy: p.accuracy,
+                        time: p.timestamp,
+                      ),
+                    ),
+                  )
+                  .catchError(_logError),
               onError: (Object e, StackTrace st) {
                 _logError(e, st);
                 // Drop the dead stream; the next update() starts a new one.
@@ -94,13 +134,8 @@ class LocationMonitor {
         ),
       };
 
-  Future<void> _handle(Position p) async {
-    final fix = LocationFix(
-      lat: p.latitude,
-      lon: p.longitude,
-      accuracy: p.accuracy,
-      time: p.timestamp,
-    );
+  Future<void> _handle(LocationFix fix) async {
+    if (_targets.isEmpty) return;
     final state = await _store.load();
     final changes = detectTransitions(
       targets: _targets,

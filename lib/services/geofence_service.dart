@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:native_geofence/native_geofence.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../engine/activity_prompts.dart';
 import '../models/condition.dart';
 import '../models/reminder.dart';
 import 'app_log.dart';
@@ -46,18 +47,36 @@ Future<void> geofenceTriggered(GeofenceCallbackParams params) async {
   }
 }
 
-/// Keeps native geofences in step with the enabled location conditions.
+/// Keeps native geofences in step with the enabled location conditions and
+/// the workout places that may offer to track.
 class GeofenceService {
   static bool _initialized = false;
   static const _configVersionKey = 'geofence_config_version';
   // Bump when the settings used in createGeofence change.
   static const _configVersion = 2;
 
-  static Map<String, LocationCondition> desired(Iterable<Reminder> reminders) =>
-      {
-        for (final r in reminders.where((r) => r.enabled))
-          for (final c in r.locationConditions) c.geofenceKey: c,
-      };
+  /// The places of enabled reminders' location triggers.
+  static Map<String, LocationCondition> triggerRegions(
+    Iterable<Reminder> reminders,
+  ) => {
+    for (final r in reminders.where((r) => r.enabled))
+      for (final c in r.locationConditions) c.geofenceKey: c,
+  };
+
+  /// The regions the OS watches: [triggerRegions] and the workout places
+  /// that may offer to track (see [watchesWorkoutPlace]).
+  static Map<String, LocationCondition> desired(
+    Iterable<Reminder> reminders, {
+    DateTime? now,
+  }) {
+    final at = now ?? DateTime.now();
+    return {
+      ...triggerRegions(reminders),
+      for (final r in reminders)
+        if (watchesWorkoutPlace(r, at))
+          r.activity!.place.geofenceKey: r.activity!.place,
+    };
+  }
 
   /// Registers missing geofences, removes stale ones. Returns false if
   /// registration failed (usually missing background location permission).

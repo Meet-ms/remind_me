@@ -5,6 +5,7 @@ import '../engine/history.dart';
 import '../engine/reminder_order.dart';
 import '../models/condition.dart';
 import '../models/reminder.dart';
+import '../models/tracked_session.dart';
 import '../models/trigger_record.dart';
 import 'condition_editors.dart';
 import 'pull_down_panel.dart';
@@ -30,10 +31,12 @@ class HomeView extends StatefulWidget {
     super.key,
     required this.reminders,
     required this.history,
+    this.sessions = const [],
     this.historyStartedAt,
     required this.loaded,
     required this.onCreate,
     required this.onOpen,
+    required this.onOpenSession,
     required this.onToggle,
     required this.onDelete,
     required this.onSettings,
@@ -45,12 +48,16 @@ class HomeView extends StatefulWidget {
   final List<Reminder> reminders;
   final List<TriggerRecord> history;
 
+  /// Workouts and drives tracked, listed on their days.
+  final List<SessionSummary> sessions;
+
   /// When history recording began or was last cleared. Until it is known, no
   /// time is listed as missed.
   final DateTime? historyStartedAt;
   final bool loaded;
   final ValueChanged<NewItem> onCreate;
   final ValueChanged<Reminder> onOpen;
+  final ValueChanged<SessionSummary> onOpenSession;
   final void Function(Reminder, bool) onToggle;
   final ValueChanged<Reminder> onDelete;
   final VoidCallback onSettings;
@@ -145,6 +152,7 @@ class _HomeViewState extends State<HomeView>
           history: widget.history,
           now: now,
           recordedSince: recordedSince,
+          sessions: widget.sessions,
         ),
     ];
 
@@ -195,6 +203,7 @@ class _HomeViewState extends State<HomeView>
                           date: date,
                         )),
                         onOpen: widget.onOpen,
+                        onOpenSession: widget.onOpenSession,
                       ),
                     ),
                     header: FolderTabs(

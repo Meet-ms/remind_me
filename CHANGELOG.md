@@ -2,6 +2,58 @@
 
 Record of what has been developed so far. Newest first. Update this file with each change.
 
+## [Unreleased] – 2026-12-26 · Tracking workouts and drives from reminders
+
+Android and iOS. Phone only: GPS and the phone's step counter, no smartwatch.
+
+### Added
+- **Reminders about a workout or a drive are recognised from their title** (`activityFor`, `lib/engine/activity_keywords.dart`).
+  - Workouts: work out, gym, exercise, run, jog, walk, hike, cycling, bike ride, swim, yoga, pilates, cardio, spin class and the like.
+  - Drives: drive, driving, road trip.
+  - Phrases that only look like one are ignored, such as "Google Drive", "USB drive", "run errands", "run the dishwasher", "running late", "walk-in" and "washing cycle".
+  - When both are named, the first one wins: "Drive to the gym" is a drive.
+- **One extra screen when creating such a reminder**, right after the title: "Where are you going for your workout?" or "Where are you driving to?", with **Skip**. The place is picked on the map picker, without the arrive/leave choice. The place is not a trigger: the reminder still goes off by its own triggers.
+- **The edit page shows the same place** ("Workout place" or "Destination", optional) while the title mentions a workout or a drive. Changing the title to something else drops the place when saving.
+- **Workouts: offered on arriving.** Arriving at the workout place within 3 hours after the reminder went off shows "Track your workout?" with **Track** and **Not now**. A reminder without a time trigger offers on each arrival, at most once a day. Nothing is offered while something is already being tracked.
+  - The place is watched by the system's geofencing (Android and iOS) while the reminder is on, and for 3 hours after a one-time reminder went off (`watchesWorkoutPlace`, `dueWorkoutPrompts` in `lib/engine/activity_prompts.dart`). It is not added to the app's own GPS watching, to save battery.
+- **Drives: offered when the reminder goes off.** Drive reminders' notifications get a **Track drive** button, also when iOS delivers them itself and after Snooze. Android alarms, which ring full screen, get a separate "Track your drive?" notification.
+- **Tracking page** (`TrackingPage`): elapsed time, distance, pace (workouts) or speed (drives), steps (workouts), the distance still to go to a drive's destination, and **Stop** (asks first). Tapping an offer opens it asking **Start**; the **Track** button starts straight away.
+- **Tracking stops by itself** when a drive reaches its destination (only once it has been away from it, so starting there doesn't end it), and after 6 hours for a workout or 12 hours for a drive, in case it was forgotten.
+- **Every session records the GPS route, time and distance; workouts also count steps.** Routes leave out coarse fixes (worse than 50 m), impossible jumps and wobble while standing still (`RouteBuilder`, `lib/engine/track_stats.dart`).
+- **Android records in the background monitoring service**, so tracking carries on with the app closed or swiped away. Its notification shows the time, distance and distance to go, with **Stop**. When a drive arrives or a session hits its time limit, a "Drive tracked" / "Workout tracked" notification opens the result.
+- **iOS records in the app**, carrying on in the background with location (the blue location indicator shows). iOS asks for Motion & Fitness the first time steps are counted.
+- **The calendar lists tracked sessions on the day they started**, with distance, time and steps (`EntryKind.tracked` in `lib/engine/calendar.dart`). Tapping one opens its page (`SessionPage`): figures, how it ended, the route on a map, and **Delete**. Without a map (no API key, offline, or a map that can't start) the route is drawn on its own.
+- **A banner on the home screen** shows what is being tracked and opens it.
+- **Sessions cut off by a shutdown are kept**: when the app or the service starts and finds a session that nothing records any more, it saves it as cut off, up to its last fix.
+- Sessions are kept only on the phone, in the app's private documents folder (`SessionStore`, `lib/services/session_store.dart`), written through a temporary file so a crash can't damage them. Logs name only the kind of session and its distance, never positions.
+
+### Changed
+- Android asks for **Physical activity** (`ACTIVITY_RECOGNITION`) when a workout starts being tracked, for the step count. Tracking goes on without it.
+- iOS: `NSMotionUsageDescription` added; `NSLocationWhenInUseUsageDescription` mentions recording routes; `UIBackgroundModes` adds `location`. App Store review asks apps with background location to justify it: here, recording a workout or drive the user started.
+- Saving a workout reminder asks for location, as its place needs it.
+- The Android monitoring service also runs, with location, while something is tracked (`ServicePlan(tracking: true)`). While recording, the location triggers use the tracking fixes instead of a second position stream.
+- New notification channel "Workout and drive tracking".
+- New dependency: `pedometer` 4.2.0 (step counter on both platforms; supports Swift Package Manager).
+
+### Fixed (found while building this)
+- A session id equal to a store file's name (`index`, `active`) could have overwritten the list of sessions; session files now have their own prefix.
+- A stale or wrong first position (for example the last known one) made every later fix look like a jump, so the distance stayed at 0. Two fixes in a row that agree now win over the route's end, and fixes from more than a minute before the start are left out.
+- A measured speed of 0 while moving was believed, and speeds between fixes a second apart were uneven (a 72 km/h drive showed a top speed of 118 km/h). A measured speed now only counts if it roughly matches the move; otherwise speeds are taken over at least 10 seconds of route.
+- The calendar didn't drop a session deleted from a page opened by a notification or the tracking page; the session store now announces changes.
+
+### Tests
+- New: `test/activity_keywords_test.dart`, `test/activity_prompts_test.dart`, `test/track_stats_test.dart`, `test/tracked_session_test.dart`, `test/session_store_test.dart`, `test/tracking_recorder_test.dart`, `test/tracking_prefs_test.dart`, `test/notification_tap_test.dart`, `test/geofence_regions_test.dart`, `test/activity_place_step_test.dart`.
+- Extended: `test/calendar_test.dart` (sessions on their day) and `test/service_plan_test.dart` (tracking). `test/home_view_test.dart` only passes the new session callback.
+- `flutter test`: 329 passing. `flutter analyze`: no issues.
+- Checked on the Android 11 emulator with simulated positions: the place screen for a workout and a drive; a drive reminder's **Track drive** button; live figures and the tracking notification with the app in the background; the drive stopping by itself on arrival, with its notification opening the result; the workout offer, its **Start** page, the activity permission, live figures and **Stop**; a session cut off by reinstalling, saved as cut off; the calendar entries; deleting sessions.
+
+### Limits
+- **Not built or run on iOS**: this machine runs Windows. The iOS side (background location, Motion & Fitness, notification buttons) follows the same code paths but needs checking on an iPhone.
+- **iOS stops tracking when the app is swiped away** from the app switcher. What was recorded is kept and saved as cut off.
+- **Arriving at a workout place relies on the system's geofencing**, which can take a few minutes. On the emulator it never reported arriving, so the offer was checked by marking the place as reached in the app's own saved state.
+- The emulator can't start the map (its graphics driver), so routes there show the plain drawing.
+- One session at a time. Steps need a step counter; without one, workouts are tracked without steps.
+
 ## [Unreleased] – 2026-12-26 · New reminders one step at a time
 
 Android and iOS.

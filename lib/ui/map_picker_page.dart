@@ -19,8 +19,18 @@ const _fallbackCenter = Geographic(lon: 72.8777, lat: 19.0760); // Mumbai
 /// Full-screen editor for a [LocationCondition]: pick the place on a map,
 /// search by name, set the radius and whether to trigger on arrive/leave.
 class MapPickerPage extends StatefulWidget {
-  const MapPickerPage({super.key, this.initial});
+  const MapPickerPage({
+    super.key,
+    this.initial,
+    this.title = 'Choose location',
+    this.askTrigger = true,
+  });
   final LocationCondition? initial;
+  final String title;
+
+  /// Whether to ask "When I arrive" or "When I leave". Without it the place
+  /// is returned with [LocationTrigger.arrive], as for a workout place.
+  final bool askTrigger;
 
   @override
   State<MapPickerPage> createState() => _MapPickerPageState();
@@ -216,7 +226,7 @@ class _MapPickerPageState extends State<MapPickerPage> {
         latitude: p.lat,
         longitude: p.lon,
         radiusMeters: _radius,
-        trigger: _trigger,
+        trigger: widget.askTrigger ? _trigger : LocationTrigger.arrive,
         label: _label.text.trim(),
       ),
     );
@@ -227,7 +237,7 @@ class _MapPickerPageState extends State<MapPickerPage> {
     final theme = Theme.of(context);
     final point = _point;
     return AppScaffold(
-      title: 'Choose location',
+      title: widget.title,
       actions: [
         TextButton(
           onPressed: point == null ? null : _save,
@@ -397,23 +407,24 @@ class _MapPickerPageState extends State<MapPickerPage> {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    SegmentedButton<LocationTrigger>(
-                      segments: const [
-                        ButtonSegment(
-                          value: LocationTrigger.arrive,
-                          icon: Icon(Icons.login),
-                          label: Text('When I arrive'),
-                        ),
-                        ButtonSegment(
-                          value: LocationTrigger.leave,
-                          icon: Icon(Icons.logout),
-                          label: Text('When I leave'),
-                        ),
-                      ],
-                      selected: {_trigger},
-                      onSelectionChanged: (s) =>
-                          setState(() => _trigger = s.first),
-                    ),
+                    if (widget.askTrigger)
+                      SegmentedButton<LocationTrigger>(
+                        segments: const [
+                          ButtonSegment(
+                            value: LocationTrigger.arrive,
+                            icon: Icon(Icons.login),
+                            label: Text('When I arrive'),
+                          ),
+                          ButtonSegment(
+                            value: LocationTrigger.leave,
+                            icon: Icon(Icons.logout),
+                            label: Text('When I leave'),
+                          ),
+                        ],
+                        selected: {_trigger},
+                        onSelectionChanged: (s) =>
+                            setState(() => _trigger = s.first),
+                      ),
                     Row(
                       children: [
                         Text('Radius ${_radius.round()} m'),

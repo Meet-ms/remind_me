@@ -6,9 +6,11 @@ import 'package:flutter_background_service/flutter_background_service.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../engine/geofence_tracker.dart';
 import '../engine/monitoring_status.dart';
 import '../engine/service_plan.dart';
 import '../models/reminder.dart';
+import '../models/tracked_session.dart';
 import 'app_log.dart';
 import 'evaluation_service.dart';
 import 'ios_refresh_service.dart';
@@ -17,6 +19,10 @@ import 'location_monitor.dart';
 import 'notification_service.dart';
 import 'permission_service.dart';
 import 'reminder_store.dart';
+import 'session_store.dart';
+import 'tracking_prefs.dart';
+import 'tracking_recorder.dart';
+import 'tracking_service.dart';
 
 const _checkInterval = Duration(seconds: 60);
 
@@ -25,10 +31,21 @@ Future<void> onServiceStart(ServiceInstance service) async {
   AppLog.source = 'service';
   DartPluginRegistrant.ensureInitialized();
   AppLog.log('service', 'background service started');
+  // Sessions are recorded in this service, which has only just started, so
+  // one saved as being recorded was cut off when the service last stopped.
+  try {
+    if (await SessionStore().finishActive(end: SessionEnd.interrupted)
+        case final cut?) {
+      AppLog.log('tracking', 'ended ${cut.kind.name} cut off by a restart');
+    }
+  } catch (e) {
+    AppLog.log('tracking', 'could not end a cut off session: $e');
+  }
+  final pending = await TrackingRequestStore().take(DateTime.now());
   final initial = await ReminderStore().load();
   // Android restarts the service by itself after a reboot or an app update,
   // when the app may have been told nothing since.
-  if (!ServicePlan(initial).shouldRun) {
+  if (!ServicePlan(initial, tracking: pending != null).shouldRun) {
     AppLog.log('service', 'no reminders need the service; stopping it');
     if (service is AndroidServiceInstance) {
       await service.setAutoStartOnBootMode(false);
@@ -37,8 +54,12 @@ Future<void> onServiceStart(ServiceInstance service) async {
     return;
   }
   await NotificationService.instance.init();
+
+  late final TrackingRecorder recorder;
   String? shownStatus;
   Future<void> showStatus(List<Reminder> reminders) async {
+    // The notification shows the session while one is recorded.
+    if (recorder.isRecording) return;
     final status = monitoringStatus(
       reminders,
       locationUsable: await _monitoringCanUseLocation(),
@@ -53,8 +74,6 @@ Future<void> onServiceStart(ServiceInstance service) async {
       AppLog.log('service', 'could not update the notification: $e');
     }
   }
-
-  await showStatus(initial);
 
   final locationMonitor = LocationMonitor(
     onStateChanged: () async {
@@ -78,6 +97,84 @@ Future<void> onServiceStart(ServiceInstance service) async {
     }
   }
 
+  var trackingShownAt = DateTime(0);
+  Future<void> showTracking(TrackingStatus status, {bool now = false}) async {
+    final at = DateTime.now();
+    // The clock runs by itself, so the rest is updated every 10 s at most.
+    if (!now && at.difference(trackingShownAt) < const Duration(seconds: 10)) {
+      return;
+    }
+    trackingShownAt = at;
+    try {
+      await NotificationService.instance.showTrackingNotification(status);
+    } catch (e) {
+      AppLog.log('tracking', 'could not update the notification: $e');
+    }
+  }
+
+  Future<void> trackingEnded(SessionSummary summary) async {
+    service.invoke('tracking', {'status': null, 'finished': summary.id});
+    try {
+      // The user stopped it in the app, which shows the summary.
+      if (summary.end != SessionEnd.stopped) {
+        await NotificationService.instance.showSessionFinished(summary);
+      }
+      await locationMonitor.borrow(null);
+      shownStatus = null;
+      trackingShownAt = DateTime(0);
+      final reminders = await ReminderStore().load();
+      if (!ServicePlan(reminders).shouldRun) {
+        AppLog.log('service', 'tracking over, no reminders need the service');
+        if (service is AndroidServiceInstance) {
+          await service.setAutoStartOnBootMode(false);
+        }
+        await locationMonitor.stop();
+        await service.stopSelf();
+        return;
+      }
+    } catch (e, st) {
+      AppLog.log('tracking', 'after tracking: $e\n$st');
+    }
+    await tick('tracking-ended');
+  }
+
+  recorder = phoneRecorder(
+    onUpdate: (status) {
+      service.invoke('tracking', {'status': status.toMap()});
+      unawaited(showTracking(status));
+    },
+    onFinished: (summary) => unawaited(trackingEnded(summary)),
+  );
+
+  Future<void> startTracking(TrackingRequest request) async {
+    if (recorder.isRecording) {
+      AppLog.log('tracking', 'already recording; request ignored');
+      return;
+    }
+    try {
+      // Frees the isolate's one position stream for the recorder's settings.
+      await locationMonitor.stop();
+      await recorder.start(request);
+      await locationMonitor.borrow(
+        recorder.fixes.map(
+          (p) => LocationFix(
+            lat: p.lat,
+            lon: p.lon,
+            accuracy: p.accuracy,
+            time: p.time,
+          ),
+        ),
+      );
+      if (recorder.status case final status?) {
+        await showTracking(status, now: true);
+      }
+    } catch (e, st) {
+      AppLog.log('tracking', 'could not start: $e\n$st');
+    }
+  }
+
+  await showStatus(initial);
+
   // So the notification and Wi-Fi triggers follow the Location switch
   // straight away rather than at the next tick.
   StreamSubscription<ServiceStatus>? locationSwitch;
@@ -96,12 +193,20 @@ Future<void> onServiceStart(ServiceInstance service) async {
 
   service.on('stop').listen((_) async {
     AppLog.log('service', 'stop requested');
+    // Keeps what was recorded rather than leave it cut off.
+    await recorder.stop(SessionEnd.stopped);
     await locationSwitch?.cancel();
     await locationMonitor.stop();
     await service.stopSelf();
   });
   service.on('evaluate').listen((_) => tick('service-evaluate-request'));
+  service.on('startTracking').listen((_) async {
+    final request = await TrackingRequestStore().take(DateTime.now());
+    if (request != null) await startTracking(request);
+  });
+  service.on('stopTracking').listen((_) => recorder.stop(SessionEnd.stopped));
 
+  if (pending != null) await startTracking(pending);
   Timer.periodic(_checkInterval, (_) => tick('service-tick'));
   unawaited(tick('service-start'));
 }
@@ -214,7 +319,7 @@ class MonitorService {
       return;
     }
     if (defaultTargetPlatform != TargetPlatform.android) return;
-    final plan = ServicePlan(reminders);
+    final plan = ServicePlan(reminders, tracking: await _isTracking());
     final withLocation = plan.locationType(
       await locationAccess(),
       inBackground: false,
@@ -236,15 +341,7 @@ class MonitorService {
         // A service started without the location type cannot track the
         // position, so restart it once location is needed.
         AppLog.log('service', 'restarting service to add the location type');
-        service.invoke('stop');
-        for (var i = 0; i < 20 && await service.isRunning(); i++) {
-          await Future<void>.delayed(const Duration(milliseconds: 250));
-        }
-        if (await service.isRunning()) {
-          service.invoke('evaluate');
-        } else {
-          await _start(withLocation: withLocation, reason: 'app');
-        }
+        await _restart(withLocation: withLocation, orElse: 'evaluate');
       case ServiceAction.evaluate:
         service.invoke('evaluate');
       case ServiceAction.stop:
@@ -261,6 +358,68 @@ class MonitorService {
           autoStartOnBoot: false,
         );
     }
+  }
+
+  /// Stops the running service and starts it again with [withLocation]. If
+  /// it doesn't stop in time, it is sent [orElse] instead.
+  static Future<void> _restart({
+    required bool withLocation,
+    required String orElse,
+  }) async {
+    service.invoke('stop');
+    for (var i = 0; i < 20 && await service.isRunning(); i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 250));
+    }
+    if (await service.isRunning()) {
+      service.invoke(orElse);
+    } else {
+      await _start(withLocation: withLocation, reason: 'app');
+    }
+  }
+
+  /// Whether a session is being recorded, or about to be.
+  static Future<bool> _isTracking() async {
+    try {
+      return await SessionStore().active() != null ||
+          await TrackingRequestStore().hasPending(DateTime.now());
+    } catch (e) {
+      AppLog.log('service', 'could not check for tracking: $e');
+      return false;
+    }
+  }
+
+  static Future<bool> isRunning() => service.isRunning();
+
+  /// The service's tracking events: `status` while recording, then
+  /// `finished` with the id of the session that ended.
+  static Stream<Map<String, dynamic>?> get onTracking => service.on('tracking');
+
+  /// Has the service record the request saved in [TrackingRequestStore],
+  /// starting it, or restarting it with the location type, as needed. Called
+  /// from the app, where "while using" location is enough.
+  static Future<void> startTracking() async {
+    if (defaultTargetPlatform != TargetPlatform.android) return;
+    final withLocation = await locationAccess() != LocationAccess.none;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.reload();
+    final configuredWithLocation = prefs.getBool(locationTypeKey) ?? false;
+    if (!await service.isRunning()) {
+      // The service picks the request up when it starts.
+      await _start(withLocation: withLocation, reason: 'tracking');
+    } else if (withLocation && !configuredWithLocation) {
+      AppLog.log('service', 'restarting service to track with location');
+      await _restart(withLocation: withLocation, orElse: 'startTracking');
+    } else {
+      service.invoke('startTracking');
+    }
+  }
+
+  /// Asks the service to end the session it records. False if the service
+  /// isn't running, so nothing records it.
+  static Future<bool> stopTracking() async {
+    if (!await service.isRunning()) return false;
+    service.invoke('stopTracking');
+    return true;
   }
 
   /// Starts the service after a geofence event if an enabled reminder needs

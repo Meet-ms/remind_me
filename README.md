@@ -1,7 +1,9 @@
 # Remind Me
 
 Reminders and alarms for Android and iOS, triggered by time, location, Wi-Fi or
-battery, alone or combined.
+battery, alone or combined. Reminders about a workout or a drive can also track
+it with the phone's GPS and step counter, and the calendar lists what was
+tracked.
 
 - [What you need](#1-what-you-need)
 - [First-time setup](#2-first-time-setup)
@@ -111,8 +113,9 @@ The app runs on Android 7.0 (API 24) or newer and iOS 15.0 or newer.
 8. Select your phone.
 9. Press `F5` (or choose **Run > Start Debugging**).
 10. Wait for the first build. It can take several minutes.
-11. In the app, allow the permissions it asks for. For location triggers,
-    choose **Allow all the time**.
+11. In the app, allow the permissions it asks for. For location triggers and
+    workout places, choose **Allow all the time**. Tracking a workout also asks
+    for **Physical activity**, used for the step count.
 
 From a terminal instead of VS Code:
 
@@ -205,8 +208,9 @@ both `ios/Runner/Info.plist` and `lib/services/ios_refresh_service.dart`.
 4. If the phone blocks the app as from an untrusted developer, open
    **Settings > General > VPN & Device Management**, trust your developer
    profile and press `F5` again.
-5. Allow the permissions the app asks for. For location and Wi-Fi triggers,
-   choose **Always** for location.
+5. Allow the permissions the app asks for. For location and Wi-Fi triggers and
+   workout places, choose **Always** for location. Tracking a workout also asks
+   for **Motion & Fitness**, used for the step count.
 
 ## 7. Run on the iOS Simulator
 
@@ -275,6 +279,9 @@ flutter build ios --dart-define-from-file=dart_defines.json
 | The build fails after pulling new code | Run `flutter clean`, then `flutter pub get`, and run again. |
 | Android reminders arrive late | Allow the notification, alarm and location permissions the app asks for, and exempt the app from battery optimisation in the phone's settings. |
 | The Android monitoring notification says "needs location" | Location or Wi-Fi reminders can't work. Turn on Location in quick settings, and allow Remind Me location "All the time". Android only shows the Wi-Fi network name to apps that can use location. |
+| Not offered to track a workout on arriving | The offer only comes within 3 hours after the reminder goes off (or once a day for a reminder without a time trigger), and only if the reminder has a workout place. Allow location "All the time" (Android) or "Always" (iOS). The phone notices arriving through the system's geofencing, which can take a few minutes. |
+| Tracking shows no steps | Allow "Physical activity" (Android) or "Motion & Fitness" (iOS) for Remind Me. Phones and emulators without a step counter track without steps. |
+| iOS stopped tracking | iOS ends tracking when Remind Me is swiped away from the app switcher. What was recorded until then is kept. |
 | Android monitoring doesn't come back after a restart | Unlock the phone once after it starts. On Xiaomi, Redmi, POCO, Oppo, Realme, Vivo, OnePlus, Huawei and some Samsung phones, also turn on "Autostart" (or "Allow background activity") for Remind Me in the phone's settings. A force-stopped app stays stopped until you open it. |
 
 ## More

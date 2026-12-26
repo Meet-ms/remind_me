@@ -29,23 +29,27 @@ enum ServiceAction {
   stop,
 }
 
-/// What the Android monitoring service needs for a set of reminders.
+/// What the Android monitoring service needs for a set of reminders, and
+/// while it records a workout or drive (`tracking`).
 class ServicePlan {
-  factory ServicePlan(Iterable<Reminder> reminders) {
+  factory ServicePlan(Iterable<Reminder> reminders, {bool tracking = false}) {
     final active = reminders.where((r) => r.enabled && r.needsPolling);
     return ServicePlan._(
-      shouldRun: active.isNotEmpty,
-      usesLocation: active.any((r) => r.locationConditions.isNotEmpty),
+      shouldRun: tracking || active.isNotEmpty,
+      usesLocation:
+          tracking || active.any((r) => r.locationConditions.isNotEmpty),
     );
   }
 
   const ServicePlan._({required this.shouldRun, required this.usesLocation});
 
-  /// Whether an enabled reminder needs the service. This also decides whether
-  /// Android restarts it after a reboot or an app update.
+  /// Whether an enabled reminder, or tracking, needs the service. Without
+  /// tracking, this also decides whether Android restarts it after a reboot
+  /// or an app update.
   final bool shouldRun;
 
-  /// Whether an enabled reminder has a location condition.
+  /// Whether an enabled reminder has a location condition, or tracking
+  /// records positions.
   final bool usesLocation;
 
   /// Whether to start the service with the location type.

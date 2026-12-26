@@ -2,8 +2,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:remind_me/engine/calendar.dart';
 import 'package:remind_me/engine/history.dart';
 import 'package:remind_me/engine/time_schedule.dart';
+import 'package:remind_me/models/activity.dart';
 import 'package:remind_me/models/condition.dart';
 import 'package:remind_me/models/reminder.dart';
+import 'package:remind_me/models/tracked_session.dart';
 import 'package:remind_me/models/trigger_record.dart';
 
 /// A Wednesday.
@@ -467,6 +469,57 @@ void main() {
     test('gives nothing before the first one', () {
       final later = DateTime(2026, 12, 17);
       expect(deliveryTimes(later, PlanRepeat.daily, _now), isEmpty);
+    });
+  });
+  group('tracked sessions', () {
+    SessionSummary session(String id, DateTime start) => SessionSummary(
+      id: id,
+      kind: ActivityKind.workout,
+      reminderId: 'r',
+      title: 'Run',
+      placeName: 'Park',
+      startedAt: start,
+      endedAt: start.add(const Duration(minutes: 30)),
+      distanceMeters: 5000,
+      end: SessionEnd.stopped,
+    );
+
+    test('are listed on the day they started, in time order', () {
+      final morning = session('a', _today.add(const Duration(hours: 7)));
+      final entries = entriesOn(
+        _today,
+        reminders: [
+          _r([nineToTen]),
+        ],
+        history: const [],
+        now: _now,
+        recordedSince: _recorded,
+        sessions: [
+          morning,
+          session('b', _yesterday.add(const Duration(hours: 23))),
+          session('c', _tomorrow),
+        ],
+      );
+      expect(entries.map((e) => e.kind), [EntryKind.tracked, EntryKind.missed]);
+      final tracked = entries.first;
+      expect(tracked.session, same(morning));
+      expect(tracked.at, morning.startedAt);
+      expect(tracked.title, 'Run');
+      expect(tracked.isPast, isTrue);
+      expect(tracked.reminder, isNull);
+    });
+
+    test('a session going past midnight stays on its first day', () {
+      final late = session('a', _yesterday.add(const Duration(hours: 23)));
+      List<CalendarEntry> on(DateTime day) => entriesOn(
+        day,
+        reminders: const [],
+        history: const [],
+        now: _now,
+        sessions: [late],
+      );
+      expect(on(_yesterday), hasLength(1));
+      expect(on(_today), isEmpty);
     });
   });
 }
