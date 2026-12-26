@@ -53,17 +53,39 @@ class SensorService {
     );
   }
 
-  /// iOS hides the network name without location access, or if the build
-  /// lacks the Wi-Fi entitlement (the only sign of which is never having seen
-  /// a name). Neither may look like a disconnection.
-  static Future<bool> _missingWifiMeansDisconnected() async {
-    if (defaultTargetPlatform != TargetPlatform.iOS) return true;
+  /// The network ID Android reports when it hides which network is connected.
+  static const _hiddenBssid = '02:00:00:00:00:00';
+
+  Future<bool> _missingWifiMeansDisconnected() async {
     try {
-      return await locationProblem() == null &&
-          (await WifiHistoryStore().load()).isNotEmpty;
+      final ios = defaultTargetPlatform == TargetPlatform.iOS;
+      return missingWifiMeansDisconnected(
+        ios: ios,
+        locationOk: await locationProblem() == null,
+        bssid: ios ? null : await _network.getWifiBSSID(),
+        seenNetworks: ios && (await WifiHistoryStore().load()).isNotEmpty,
+      );
     } catch (_) {
       return false;
     }
+  }
+
+  /// Whether a missing Wi-Fi name means "not connected", rather than a name
+  /// the phone hides, which may not look like a disconnection. Both platforms
+  /// hide it while the Location switch is off or location isn't allowed
+  /// ([locationOk]). iOS also hides it if the build lacks the Wi-Fi
+  /// entitlement, the only sign of which is never having seen a name
+  /// ([seenNetworks]). Android also hides it from the background with "While
+  /// using the app" only, and then reports a placeholder [bssid].
+  @visibleForTesting
+  static bool missingWifiMeansDisconnected({
+    required bool ios,
+    required bool locationOk,
+    String? bssid,
+    bool seenNetworks = false,
+  }) {
+    if (!locationOk) return false;
+    return ios ? seenNetworks : bssid?.trim() != _hiddenBssid;
   }
 
   static String? _cleanSsid(String? raw) {

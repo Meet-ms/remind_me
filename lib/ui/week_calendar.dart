@@ -177,7 +177,7 @@ class _DayCell extends StatelessWidget {
                         height: 6,
                         decoration: BoxDecoration(
                           shape: BoxShape.circle,
-                          color: e.delivered ? null : ink,
+                          color: e.isPast ? null : ink,
                           border: Border.all(color: ink),
                         ),
                       ),
@@ -200,7 +200,6 @@ class WeekAgenda extends StatelessWidget {
     required this.entries,
     required this.today,
     required this.dayKeys,
-    required this.hasUndated,
     required this.onAdd,
     required this.onOpen,
   });
@@ -211,9 +210,6 @@ class WeekAgenda extends StatelessWidget {
 
   /// One per day, so the page can scroll a day into view.
   final List<GlobalKey> dayKeys;
-
-  /// True if some items have no time trigger, so no day to be listed under.
-  final bool hasUndated;
   final ValueChanged<DateTime> onAdd;
   final ValueChanged<Reminder> onOpen;
 
@@ -265,15 +261,6 @@ class WeekAgenda extends StatelessWidget {
                 const SizedBox(height: 8),
               ],
             ),
-          if (hasUndated)
-            Padding(
-              padding: const EdgeInsets.only(top: 8),
-              child: Text(
-                'Location, Wi-Fi and battery triggers have no date, so they '
-                'appear here only after they go off.',
-                style: theme.textTheme.bodySmall,
-              ),
-            ),
         ],
       ),
     );
@@ -292,15 +279,18 @@ class _EntryTile extends StatelessWidget {
     final palette = AppPalette.of(context);
     final reminder = entry.reminder;
     final isAlarm = entry.delivery == Delivery.alarm;
-    final status = entry.delivered
-        ? 'Went off'
-        : entry.conditional
-        ? 'If other triggers match'
-        : null;
+    final at = entry.at;
+    final status = switch (entry.kind) {
+      EntryKind.wentOff => 'Went off',
+      EntryKind.missed => "Didn't go off",
+      EntryKind.anyTime => entry.triggers,
+      EntryKind.scheduled when entry.conditional => 'If other triggers match',
+      EntryKind.scheduled => null,
+    };
     return Padding(
       padding: const EdgeInsets.only(bottom: 6),
       child: Material(
-        color: entry.delivered
+        color: entry.isPast
             ? theme.colorScheme.surface.withValues(alpha: 0.5)
             : isAlarm
             ? palette.wifi
@@ -314,7 +304,7 @@ class _EntryTile extends StatelessWidget {
             child: Row(
               children: [
                 Text(
-                  DateFormat.Hm().format(entry.at),
+                  at == null ? 'Any time' : DateFormat.Hm().format(at),
                   style: theme.textTheme.titleSmall?.copyWith(
                     fontWeight: FontWeight.w700,
                   ),
@@ -325,7 +315,7 @@ class _EntryTile extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(entry.title),
-                      if (status != null)
+                      if (status != null && status.isNotEmpty)
                         Text(status, style: theme.textTheme.bodySmall),
                     ],
                   ),

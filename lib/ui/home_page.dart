@@ -10,6 +10,7 @@ import '../services/background_service.dart';
 import '../services/app_log.dart';
 import '../services/evaluation_service.dart';
 import '../services/geofence_service.dart';
+import '../services/ios_time_scheduler.dart';
 import '../services/notification_service.dart';
 import '../services/permission_service.dart';
 import '../services/reminder_store.dart';
@@ -18,6 +19,7 @@ import '../services/trigger_history_store.dart';
 import 'edit_reminder_page.dart';
 import 'home_view.dart';
 import 'log_page.dart';
+import 'new_reminder_page.dart';
 import 'settings_page.dart';
 
 export 'reminder_card.dart' show confirmDeleteReminder;
@@ -33,6 +35,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   final _store = ReminderStore();
   List<Reminder> _reminders = [];
   List<TriggerRecord> _history = [];
+  DateTime? _historyStartedAt;
   bool _loaded = false;
   bool _missingBackgroundLocation = false;
   StreamSubscription<Object?>? _serviceSub;
@@ -83,11 +86,16 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     );
     final missing =
         needsLocation && !await PermissionService.hasBackgroundLocation();
-    final history = await TriggerHistoryStore().load();
+    // So the calendar doesn't list what iOS delivered as missed.
+    if (_isIos) await IosTimeScheduler.recordDeliveries();
+    final historyStore = TriggerHistoryStore();
+    final history = await historyStore.load();
+    final historyStartedAt = await historyStore.startedAt();
     if (!mounted) return;
     setState(() {
       _reminders = list;
       _history = history;
+      _historyStartedAt = historyStartedAt;
       _loaded = true;
       _missingBackgroundLocation = missing;
     });
@@ -129,7 +137,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   }
 
   Future<void> _create(NewItem item) => _edit(
-    EditReminderPage(
+    NewReminderPage(
       startWith: item.trigger,
       delivery: item.delivery,
       date: item.date,
@@ -139,7 +147,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   Future<void> _addOrEdit(Reminder existing) =>
       _edit(EditReminderPage(initial: existing));
 
-  Future<void> _edit(EditReminderPage page) async {
+  /// Opens [page], a [NewReminderPage] or an [EditReminderPage], and saves
+  /// the reminder it returns.
+  Future<void> _edit(Widget page) async {
     final result = await Navigator.push<Reminder>(
       context,
       MaterialPageRoute(builder: (_) => page),
@@ -170,18 +180,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     final current = await _store.load();
     final idx = current.indexWhere((x) => x.id == r.id);
     if (idx < 0) return;
-    // Re-enabling resets state so it doesn't fire for an already-true state.
-    current[idx] = Reminder(
-      id: r.id,
-      title: r.title,
-      note: r.note,
-      conditions: r.conditions,
-      combinator: r.combinator,
-      repeat: r.repeat,
-      delivery: r.delivery,
-      enabled: enabled,
-      lastTriggeredAt: r.lastTriggeredAt,
-    );
+    current[idx] = r.switched(enabled, DateTime.now());
     await _persist(current);
   }
 
@@ -214,6 +213,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     return HomeView(
       reminders: _reminders,
       history: _history,
+      historyStartedAt: _historyStartedAt,
       loaded: _loaded,
       onCreate: _create,
       onOpen: _addOrEdit,

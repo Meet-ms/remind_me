@@ -20,6 +20,7 @@ class Reminder {
     this.enabled = true,
     this.lastState,
     this.lastTriggeredAt,
+    this.activeSince,
   });
 
   final String id;
@@ -38,6 +39,11 @@ class Reminder {
   /// true when it was created. A reminder fires on the false -> true edge.
   final bool? lastState;
   final DateTime? lastTriggeredAt;
+
+  /// When the reminder was created or last switched on, so the calendar
+  /// knows from when a time that passed without it going off was missed.
+  /// Null for reminders saved before this was recorded.
+  final DateTime? activeSince;
 
   /// Identifies what the user configured, ignoring runtime state.
   String get definitionKey => jsonEncode({
@@ -69,6 +75,22 @@ class Reminder {
         : conditions.any((c) => c.isSatisfied(snapshot));
   }
 
+  /// This reminder switched on or off by the user at [now]. Its state is
+  /// reset so it doesn't fire for a state that is already true, and switching
+  /// it on restarts [activeSince].
+  Reminder switched(bool enabled, DateTime now) => Reminder(
+    id: id,
+    title: title,
+    note: note,
+    conditions: conditions,
+    combinator: combinator,
+    repeat: repeat,
+    delivery: delivery,
+    enabled: enabled,
+    lastTriggeredAt: lastTriggeredAt,
+    activeSince: enabled && !this.enabled ? now : activeSince,
+  );
+
   Reminder copyWith({
     String? title,
     String? note,
@@ -79,6 +101,7 @@ class Reminder {
     bool? enabled,
     bool? lastState,
     DateTime? lastTriggeredAt,
+    DateTime? activeSince,
   }) => Reminder(
     id: id,
     title: title ?? this.title,
@@ -90,6 +113,7 @@ class Reminder {
     enabled: enabled ?? this.enabled,
     lastState: lastState ?? this.lastState,
     lastTriggeredAt: lastTriggeredAt ?? this.lastTriggeredAt,
+    activeSince: activeSince ?? this.activeSince,
   );
 
   Map<String, dynamic> toJson() => {
@@ -103,6 +127,7 @@ class Reminder {
     'enabled': enabled,
     'lastState': lastState,
     'lastTriggeredAt': lastTriggeredAt?.toIso8601String(),
+    'activeSince': activeSince?.toIso8601String(),
   };
 
   factory Reminder.fromJson(Map<String, dynamic> j) => Reminder(
@@ -121,5 +146,9 @@ class Reminder {
     lastTriggeredAt: j['lastTriggeredAt'] == null
         ? null
         : DateTime.parse(j['lastTriggeredAt'] as String),
+    activeSince: switch (j['activeSince']) {
+      final String s => DateTime.tryParse(s),
+      _ => null,
+    },
   );
 }

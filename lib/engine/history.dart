@@ -21,3 +21,20 @@ List<TriggerRecord> mergeHistory(
       ? sorted
       : sorted.sublist(sorted.length - maxHistoryRecords);
 }
+
+/// From when [history] (oldest first, as [mergeHistory] keeps it) holds every
+/// delivery: not before [startedAt], when recording began or history was last
+/// cleared, nor the retention cutoff, nor, once the oldest records have been
+/// dropped for space, the oldest one kept. Null if [startedAt] is unknown.
+DateTime? completeSince(
+  List<TriggerRecord> history,
+  DateTime? startedAt,
+  DateTime now,
+) {
+  if (startedAt == null) return null;
+  return [
+    startedAt,
+    now.subtract(historyRetention),
+    if (history.length >= maxHistoryRecords) history.first.at,
+  ].reduce((a, b) => a.isAfter(b) ? a : b);
+}

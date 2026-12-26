@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:permission_handler/permission_handler.dart';
 
+import '../engine/service_plan.dart';
 import '../models/condition.dart';
 import 'notification_service.dart';
 
@@ -31,13 +32,15 @@ class PermissionService {
     }
   }
 
-  static Future<bool> hasLocation() async {
-    final p = await Geolocator.checkPermission();
-    return p == LocationPermission.always || p == LocationPermission.whileInUse;
-  }
+  static Future<LocationAccess> locationAccess() async =>
+      switch (await Geolocator.checkPermission()) {
+        LocationPermission.always => LocationAccess.always,
+        LocationPermission.whileInUse => LocationAccess.whileInUse,
+        _ => LocationAccess.none,
+      };
 
   static Future<bool> hasBackgroundLocation() async =>
-      (await Geolocator.checkPermission()) == LocationPermission.always;
+      await locationAccess() == LocationAccess.always;
 
   static Future<void> openSettings() => openAppSettings();
 }

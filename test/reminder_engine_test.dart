@@ -151,6 +151,55 @@ void main() {
     expect(r.delivery, Delivery.notification);
   });
 
+  test('when a reminder became active is saved, and unknown for old ones', () {
+    final since = DateTime(2026, 12, 20, 10, 30);
+    final r = Reminder(
+      id: '1',
+      title: 't',
+      conditions: const [BatteryCondition()],
+      activeSince: since,
+    );
+    expect(Reminder.fromJson(r.toJson()).activeSince, since);
+    expect(r.copyWith(lastState: true).activeSince, since);
+    expect(
+      r.definitionKey,
+      r.copyWith(activeSince: DateTime(2027)).definitionKey,
+    );
+
+    final old = r.toJson()..remove('activeSince');
+    expect(Reminder.fromJson(old).activeSince, isNull);
+    final bad = r.toJson()..['activeSince'] = 'not a date';
+    expect(Reminder.fromJson(bad).activeSince, isNull);
+  });
+
+  test('switching on restarts activeSince and re-arms; off keeps it', () {
+    final since = DateTime(2026, 12, 1);
+    final now = DateTime(2026, 12, 20);
+    final on = Reminder(
+      id: '1',
+      title: 't',
+      conditions: const [BatteryCondition()],
+      lastState: true,
+      lastTriggeredAt: DateTime(2026, 12, 10),
+      activeSince: since,
+    );
+
+    final off = on.switched(false, now);
+    expect(off.enabled, isFalse);
+    expect(off.activeSince, since);
+    expect(off.lastState, isNull);
+    expect(off.lastTriggeredAt, DateTime(2026, 12, 10));
+
+    final back = off.switched(true, now);
+    expect(back.enabled, isTrue);
+    expect(back.activeSince, now);
+    expect(back.lastState, isNull);
+    expect(back.definitionKey, on.definitionKey);
+
+    // Already on: nothing restarts.
+    expect(on.switched(true, now).activeSince, since);
+  });
+
   test('geofence state drives location conditions and defers unknowns', () {
     const home = LocationCondition(latitude: 19.07, longitude: 72.87);
     final key = home.geofenceKey;

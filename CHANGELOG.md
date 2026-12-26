@@ -2,6 +2,157 @@
 
 Record of what has been developed so far. Newest first. Update this file with each change.
 
+## [Unreleased] – 2026-12-26 · New reminders one step at a time
+
+Android and iOS.
+
+### Changed
+- **Creating a reminder or alarm takes one field per screen** (`NewReminderPage`, `lib/ui/new_reminder_page.dart`), in this order:
+  1. **Remind me to…**: the title. Next stays off until something is typed, and the keyboard's next key moves on.
+  2. **Add a note**: optional, with **Skip** at the top right. Skip leaves the note empty.
+  3. **When should it remind you?** ("ring" for alarms): add as many triggers as needed on this screen, from a tile per kind in the trigger's colour. Added triggers are listed above, can be tapped to change or removed, and "All must match / Any can match" appears once there are two. Next stays off until there is one.
+  4. **Should it repeat?**: "Every time" (preselected) or "Just once".
+  5. **How should it remind you?**: "Notification" or "Alarm", preselected from the tab it was created from, with **Save** at the top right.
+- A bar under the title shows how far along the steps are. Back (the button or the system's) goes to the previous screen, and leaves only from the first.
+- While the keyboard is open, the screens use less space above and below the field, so the question stays in view on small phones.
+- With "Remove animations" (Android) or "Reduce Motion" (iOS) on, the screens change without sliding.
+- The Create bar's trigger shortcuts and the calendar's "add on this day" still open that trigger's editor first (with the day filled in from the calendar), then the steps start at the title with that trigger already added.
+- **Editing a reminder keeps the single page** (`EditReminderPage`), which now only edits existing reminders. Its trigger list (`TriggerList`) and the repeat and delivery hints are shared with the new steps (`lib/ui/reminder_fields.dart`).
+
+### Tests
+- None added yet: on request, this change was first built to be looked at on the emulator. `flutter analyze` is clean; `flutter test` wasn't run.
+- Checked by hand on the Android 11 emulator (320 × 640): each step, Skip, two triggers with "All / Any", Back stepping back, saving an alarm with a note, the Time shortcut opening its editor first, and editing opening the single page.
+
+### Limits
+- On iOS, the swipe from the edge to go back doesn't work after the first screen, because Back steps through the screens. The back button does.
+- Not yet looked at on iOS.
+
+## [Unreleased] – 2026-12-26 · "Any time" entries only under today
+
+### Changed
+- **The week calendar lists location, Wi-Fi and battery reminders under today only.** It no longer repeats them on every later day (`entriesOn` in `lib/engine/calendar.dart`).
+  - This covers the "Any time" entries of reminders with no time trigger and of mixed ones set to "any" trigger.
+  - Mixed reminders keep their times on later days.
+  - Later days get no dots for these reminders in the week strip.
+- Past days are unchanged: they list what went off and the times that didn't go off.
+
+### Tests
+- `test/calendar_test.dart` (today until midnight, not tomorrow or later, mixed reminders keeping their later times) and `test/home_view_test.dart` (one "Any time" entry in the whole week).
+
+## [Unreleased] – 2026-12-26 · Raised Create bar with a running spark
+
+Android and iOS.
+
+### Changed
+- **The Create bar is a tray a shade darker than the tab** (`AppPalette.tray`), instead of white.
+- **The Create button and the trigger shortcuts stand raised on it**, with a soft shadow (`AppPalette.shadow`, `raisedElevation`). The Create button is white in light mode and dark grey in dark mode. The header's buttons stay flat (`CircleButton.shadow`).
+- **A spark of light runs along the Create button's edge**, green in light mode and mint in dark mode (`SparkBorder`, `lib/ui/widgets/spark_border.dart`; colour `AppPalette.spark`). There is no outline: the spark alone traces the edge.
+  - One lap takes 2.4 seconds, then the spark rests for 3 seconds, so the screen isn't redrawn all the time.
+  - With "Remove animations" (Android) or "Reduce Motion" (iOS) on, the spark doesn't run.
+- The spark sits inside the button, so it follows the visible 40 dp pill while the touch area stays 48 dp high.
+- An outline in the text colour, tried earlier the same day, was dropped for this look. `SparkBorder` can still draw one (`color`).
+
+### Tests
+- `test/spark_border_test.dart`: the lap, the rest without redrawing, reduced motion (also switched on mid-lap), no timer left after removal, only the spark without an outline, and painting at every point of a lap and any size, including zero.
+- `test/home_view_test.dart`: the tray colour, the raised buttons, flat header buttons, and the spark matching the visible pill (40 high) inside the 48 dp touch area.
+- Checked on the Android 11 emulator in light and dark mode.
+
+## [Unreleased] – 2026-12-26 · "needs location" in the monitoring notification
+
+Android only: iOS has no monitoring notification.
+
+### Changed
+- **The monitoring notification says "needs location"** when location or Wi-Fi reminders can't work, for example "2 reminders active · needs location". That is when:
+  - the phone's Location switch is off, or
+  - Remind Me isn't allowed location, or
+  - only "While using the app" is allowed and monitoring runs without location, as after a restart, or with only Wi-Fi reminders.
+- **"using location" only appears while location can be used**, and only for location reminders. Wi-Fi reminders need location to read the network name but don't use your position, so they never say "using location". Reminders that don't need location never mention it.
+- **The notification follows the Location switch straight away.** Before, it only updated at the next check, up to a minute later. Switching location also re-checks the triggers.
+- README troubleshooting explains "needs location".
+
+### Fixed
+- **A "Not connected to …" Wi-Fi reminder could go off by mistake while location was off** on Android, because the hidden network name counted as "not connected". The name now counts as unknown, and Wi-Fi reminders wait until it can be read, as on iOS. This applies when:
+  - the Location switch is off, or
+  - location isn't allowed, or
+  - Android reports its placeholder network ID (`02:00:00:00:00:00`), which it does in the background with only "While using the app".
+
+### Tests
+- `test/monitoring_status_test.dart` (each wording, Wi-Fi, reminders that are off, `monitoringCanUseLocation`) and `test/sensor_service_test.dart` (when a missing Wi-Fi name means "not connected").
+- Checked on an Android 11 emulator, with location switched on the emulator only:
+  - A location reminder showed "using location", changed to "needs location" within seconds of Location being switched off, and changed back when it was switched on.
+  - A "Not connected to AndroidWifi" reminder showed no location mention with Location on, and "needs location" with it off. Its Wi-Fi read as unknown, so it waited and didn't go off.
+
+### Limits
+- With only "While using the app", Wi-Fi reminders say "needs location" even with Location on, since Android hides the network name from monitoring in the background. "All the time" fixes this.
+- Taking location permission away restarts the app on Android, so the notification updates when monitoring starts again.
+- Not yet checked on a real phone or on Android 14+.
+
+## [Unreleased] – 2026-12-26 · Every active reminder in the week calendar, missed times, list order
+
+### Added
+- **"Any time" entries.** Today and every later day list each active reminder that a location, Wi-Fi or battery trigger can set off at any moment, with that trigger (for example "Battery at or below 20%"). They come first in each day, and the strip's dots count them.
+  - This covers reminders with no time trigger, and mixed ones set to "any" trigger.
+  - Mixed ones set to "all" triggers still show only at their times, marked "If other triggers match".
+- **Missed times.** A time that came up on a past day (or earlier today) without the reminder going off is listed as "Didn't go off" once the time it allows is over. A time whose span is still open today (such as 09:00–17:00 at noon) stays listed as due.
+  - A delivery up to 5 minutes after the span ends still counts, as does one just after midnight for a span that runs to midnight.
+  - Missed times are only worked out for times after the reminder was created or last switched on, and after the start of complete history. So history from before this version, history removed by "Clear history", and records dropped after 6 months or past 500 entries never show as missed.
+- **Reminders note when they became active** (`activeSince` in `lib/models/reminder.dart`). Creating a reminder and switching it on set it. So does saving the editor on a reminder that is off, since saving switches it on. Editing an active reminder doesn't. It isn't shown; it only decides from when times can be missed.
+- **History notes since when it is complete** (`TriggerHistoryStore.startedAt`). This is the first run of this version, or the last "Clear history".
+
+### Changed
+- **Reminders and Alarms lists are sorted**: active ones first, then the others. Within each group, the one that went off most recently comes first. Those that never went off come last, in their saved order (newest first). "Went off" uses the app's history as well as the reminder, so it includes what iOS delivered with the app closed (`lib/engine/reminder_order.dart`).
+- The note "Location, Wi-Fi and battery triggers have no date…" under the week is gone.
+- On iOS, opening the home screen first records what iOS delivered with the app closed (`IosTimeScheduler.recordDeliveries`). Otherwise those times would briefly show as missed.
+- Switching a reminder on or off uses `Reminder.switched`. It replaces the copy the home page built by hand.
+
+### Tests
+- `test/calendar_test.dart` (any-time entries, missed and open times, delivery lag, history and activation limits, time spans, `completeSince`), `test/reminder_order_test.dart`, `test/edit_reminder_test.dart`, and additions to `test/reminder_engine_test.dart`, `test/trigger_history_test.dart` and `test/home_view_test.dart`.
+
+### Limits
+- Missed times come from the reminder's current triggers. After an edit, past days show the new times, and deleted reminders show only what went off.
+- Only the last switch-on is kept. Times before it never show as missed, even ones from an earlier period when the reminder was on.
+- Reminders saved before this version start counting missed times from the first run of this version.
+- On iOS, mixed reminders are checked only on region events, background refresh or opening the app. One can be listed as "Didn't go off" when iOS didn't check it in time.
+
+## [Unreleased] – 2026-12-24 · Monitoring restarts after a reboot
+
+Android only. iOS has no way to start an app at boot; it already relaunches the app for region events and background refresh.
+
+### Fixed
+- **The restart after a reboot or an app update could crash or start the wrong service.** The 2026-12-13 entry said OS geofences are the only trigger after a reboot. In fact `flutter_background_service` already restarted the service at boot, with three problems:
+  - Every app launch saved the service settings without the location type, so after a reboot it usually came back without it. The app still thought it had the type and never restarted it to add it.
+  - With only "While using the app" location, a location-type service started at boot is refused by Android 14+, and the app was then stopped.
+  - It came back even when no reminder needed it, with its notification, until the app was opened.
+
+### Added
+- **Own boot receiver** (`android/app/src/main/kotlin/com/example/remind_me/MonitorBootReceiver.kt`). It replaces the plugin's receiver, which `AndroidManifest.xml` now removes.
+  - It restarts the service after `BOOT_COMPLETED`, `MY_PACKAGE_REPLACED` and the quick-boot actions, but only while an enabled reminder needs it.
+  - It drops the location type when "Allow all the time" isn't granted at that moment, and records this so opening the app adds the type back.
+  - It isn't exported, so only the system can trigger it. The plugin's receiver was exported.
+- **Geofence events start the service as a fallback.** If a location event arrives while the service isn't running (for example because the phone blocked the boot broadcast), the geofence callback starts it. Android allows this for a short while after the event. The service then evaluates the reminders itself, so the callback skips its own pass to avoid a double delivery. If Android refuses, this is logged and the event is evaluated as before.
+
+### Changed
+- **Service settings are saved only when they change** (`lib/engine/service_plan.dart`, `MonitorService` in `lib/services/background_service.dart`).
+  - `MonitorService.init()` at app start keeps the saved type.
+  - Auto start at boot is on only while an enabled reminder needs the service.
+  - A start from the app still uses the location type with "While using". A start in the background (boot, geofence event) uses it only with "Allow all the time".
+- **The service stops itself on start** if no enabled reminder needs it, and turns off its restart at boot.
+- **README troubleshooting** covers monitoring that doesn't come back after a restart.
+
+### Tests
+- `test/service_plan_test.dart`, `test/monitor_service_test.dart` (with a fake plugin) and `test/boot_receiver_test.dart` (manifest and key names shared with the Kotlin receiver).
+
+### Limits
+- The boot broadcast arrives only after the phone is unlocked for the first time after it starts.
+- A force-stopped app gets no boot broadcast until it is opened. Some phones force-stop apps that are swiped away.
+- Xiaomi, Redmi, POCO, Oppo, Realme, Vivo, OnePlus, Huawei and some Samsung phones block boot broadcasts unless "Autostart" (or a similar setting) is on for the app. The geofence fallback covers location reminders there. Time, Wi-Fi and battery reminders wait until the app is opened.
+- The geofence fallback only works while Android still allows a start after the event, and geofence callbacks run a little later through WorkManager. A refused start is logged.
+- The Kotlin receiver has no unit tests. It is covered by the build, by `test/boot_receiver_test.dart`, and by reboots on an Android 11 emulator, which showed:
+  - restart with `specialUse,location` with "Allow all the time"
+  - restart with `specialUse` only with "While using", and the app adding location back when opened
+  - no restart when no reminder needs the service, and a service started anyway stopping itself
+- Still to be checked on a real phone: Android 14+ and phones that block boot broadcasts.
+
 ## [Unreleased] – 2026-12-19 · App name "Remind Me"
 
 ### Changed

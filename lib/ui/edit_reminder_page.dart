@@ -1,31 +1,18 @@
-import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:material_ui/material_ui.dart';
 
 import '../models/condition.dart';
 import '../models/reminder.dart';
 import 'condition_editors.dart';
+import 'reminder_fields.dart';
 import 'widgets/app_scaffold.dart';
 
-/// Create or edit a reminder. Pops with the resulting [Reminder].
+/// Edits an existing reminder on one page. Pops with the edited [Reminder].
+///
+/// New reminders are created step by step in `NewReminderPage`.
 class EditReminderPage extends StatefulWidget {
-  const EditReminderPage({
-    super.key,
-    this.initial,
-    this.startWith,
-    this.delivery,
-    this.date,
-  });
+  const EditReminderPage({super.key, required this.initial});
 
-  final Reminder? initial;
-
-  /// For a new item: the trigger whose editor opens straight away.
-  final ConditionType? startWith;
-
-  /// For a new item: the preselected way of reminding.
-  final Delivery? delivery;
-
-  /// For a new item: opens a time trigger filled in with this day.
-  final DateTime? date;
+  final Reminder initial;
 
   @override
   State<EditReminderPage> createState() => _EditReminderPageState();
@@ -40,38 +27,16 @@ class _EditReminderPageState extends State<EditReminderPage> {
   late bool _repeat;
   late Delivery _delivery;
 
-  bool get _isIos => defaultTargetPlatform == TargetPlatform.iOS;
-
   @override
   void initState() {
     super.initState();
     final i = widget.initial;
-    _title = TextEditingController(text: i?.title ?? '');
-    _note = TextEditingController(text: i?.note ?? '');
-    _conditions = [...?i?.conditions];
-    _combinator = i?.combinator ?? Combinator.all;
-    _repeat = i?.repeat ?? true;
-    _delivery = i?.delivery ?? widget.delivery ?? Delivery.notification;
-    final first = widget.date != null ? ConditionType.time : widget.startWith;
-    if (i == null && first != null) {
-      WidgetsBinding.instance.addPostFrameCallback((_) => _startWith(first));
-    }
-  }
-
-  Future<void> _startWith(ConditionType type) async {
-    if (!mounted) return;
-    final date = widget.date;
-    TimeCondition? prefill;
-    if (date != null) {
-      final now = DateTime.now();
-      final isToday = DateUtils.isSameDay(date, now);
-      prefill = TimeCondition(
-        startMinutes: isToday ? now.hour * 60 + now.minute : 9 * 60,
-        date: date,
-      );
-    }
-    final c = await showConditionEditor(context, type, initial: prefill);
-    if (c != null && mounted) setState(() => _conditions.add(c));
+    _title = TextEditingController(text: i.title);
+    _note = TextEditingController(text: i.note);
+    _conditions = [...i.conditions];
+    _combinator = i.combinator;
+    _repeat = i.repeat;
+    _delivery = i.delivery;
   }
 
   @override
@@ -100,13 +65,7 @@ class _EditReminderPageState extends State<EditReminderPage> {
     );
     if (type == null || !mounted) return;
     final c = await showConditionEditor(context, type);
-    if (c != null) setState(() => _conditions.add(c));
-  }
-
-  Future<void> _editCondition(int index) async {
-    final old = _conditions[index];
-    final c = await showConditionEditor(context, old.type, initial: old);
-    if (c != null) setState(() => _conditions[index] = c);
+    if (c != null) setState(() => _conditions = [..._conditions, c]);
   }
 
   void _save() {
@@ -121,7 +80,7 @@ class _EditReminderPageState extends State<EditReminderPage> {
     Navigator.pop(
       context,
       Reminder(
-        id: i?.id ?? DateTime.now().microsecondsSinceEpoch.toString(),
+        id: i.id,
         title: _title.text.trim(),
         note: _note.text.trim(),
         conditions: _conditions,
@@ -129,7 +88,10 @@ class _EditReminderPageState extends State<EditReminderPage> {
         repeat: _repeat,
         delivery: _delivery,
         enabled: true,
-        lastTriggeredAt: i?.lastTriggeredAt,
+        lastTriggeredAt: i.lastTriggeredAt,
+        // Saving switches the reminder on; an edit of an active one doesn't
+        // restart it.
+        activeSince: i.enabled ? i.activeSince : DateTime.now(),
       ),
     );
   }
@@ -139,7 +101,7 @@ class _EditReminderPageState extends State<EditReminderPage> {
     final theme = Theme.of(context);
     final kind = _delivery == Delivery.alarm ? 'alarm' : 'reminder';
     return AppScaffold(
-      title: widget.initial == null ? 'New $kind' : 'Edit $kind',
+      title: 'Edit $kind',
       actions: [TextButton(onPressed: _save, child: const Text('Save'))],
       body: Form(
         key: _formKey,
@@ -162,47 +124,12 @@ class _EditReminderPageState extends State<EditReminderPage> {
             const SizedBox(height: 24),
             Text('Triggers', style: theme.textTheme.titleMedium),
             const SizedBox(height: 8),
-            if (_conditions.length > 1) ...[
-              SegmentedButton<Combinator>(
-                segments: const [
-                  ButtonSegment(
-                    value: Combinator.all,
-                    label: Text('All must match'),
-                  ),
-                  ButtonSegment(
-                    value: Combinator.any,
-                    label: Text('Any can match'),
-                  ),
-                ],
-                selected: {_combinator},
-                onSelectionChanged: (s) =>
-                    setState(() => _combinator = s.first),
-              ),
-              const SizedBox(height: 8),
-            ],
-            for (var i = 0; i < _conditions.length; i++) ...[
-              if (i > 0)
-                Center(
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 2),
-                    child: Text(
-                      _combinator == Combinator.all ? 'AND' : 'OR',
-                      style: theme.textTheme.labelSmall,
-                    ),
-                  ),
-                ),
-              Card(
-                child: ListTile(
-                  leading: Icon(iconFor(_conditions[i].type)),
-                  title: Text(_conditions[i].describe()),
-                  onTap: () => _editCondition(i),
-                  trailing: IconButton(
-                    icon: const Icon(Icons.delete_outline),
-                    onPressed: () => setState(() => _conditions.removeAt(i)),
-                  ),
-                ),
-              ),
-            ],
+            TriggerList(
+              conditions: _conditions,
+              combinator: _combinator,
+              onChanged: (list) => setState(() => _conditions = list),
+              onCombinatorChanged: (c) => setState(() => _combinator = c),
+            ),
             const SizedBox(height: 8),
             OutlinedButton.icon(
               onPressed: _addCondition,
@@ -213,11 +140,7 @@ class _EditReminderPageState extends State<EditReminderPage> {
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
               title: const Text('Repeat'),
-              subtitle: Text(
-                _repeat
-                    ? 'Fires every time the triggers become true'
-                    : 'Fires once, then switches off',
-              ),
+              subtitle: Text(repeatHint(_repeat)),
               value: _repeat,
               onChanged: (v) => setState(() => _repeat = v),
             ),
@@ -241,15 +164,7 @@ class _EditReminderPageState extends State<EditReminderPage> {
               onSelectionChanged: (s) => setState(() => _delivery = s.first),
             ),
             const SizedBox(height: 4),
-            Text(
-              _delivery == Delivery.alarm && _isIos
-                  ? 'Shown as a normal notification, because iOS may not let '
-                        'an alarm ring while the app is closed.'
-                  : _delivery == Delivery.alarm
-                  ? 'Rings loudly over the lock screen until you tap Done or Snooze.'
-                  : 'A normal notification with Snooze and Done buttons.',
-              style: theme.textTheme.bodySmall,
-            ),
+            Text(deliveryHint(_delivery), style: theme.textTheme.bodySmall),
           ],
         ),
       ),

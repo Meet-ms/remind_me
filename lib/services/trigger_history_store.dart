@@ -11,8 +11,23 @@ import 'app_log.dart';
 class TriggerHistoryStore {
   static const _key = 'trigger_history_v1';
   static const _clearedKey = 'trigger_history_cleared';
+  static const _startedKey = 'trigger_history_started';
 
   static Future<void> _lastWrite = Future.value();
+
+  /// From when every delivery has been recorded: the first call, or the last
+  /// [clear]. Older versions kept history too but didn't note since when, so
+  /// it counts from the first call of this version.
+  Future<DateTime> startedAt() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.reload();
+    var saved = prefs.getInt(_startedKey);
+    if (saved == null) {
+      saved = DateTime.now().millisecondsSinceEpoch;
+      await prefs.setInt(_startedKey, saved);
+    }
+    return DateTime.fromMillisecondsSinceEpoch(saved);
+  }
 
   Future<List<TriggerRecord>> load() async {
     final prefs = await SharedPreferences.getInstance();
@@ -56,6 +71,8 @@ class TriggerHistoryStore {
     await _lastWrite;
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_key);
-    await prefs.setInt(_clearedKey, DateTime.now().millisecondsSinceEpoch);
+    final now = DateTime.now().millisecondsSinceEpoch;
+    await prefs.setInt(_clearedKey, now);
+    await prefs.setInt(_startedKey, now);
   }
 }

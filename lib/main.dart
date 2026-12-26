@@ -18,7 +18,7 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   AppLog.log('app', 'app started on ${defaultTargetPlatform.name}');
   if (defaultTargetPlatform == TargetPlatform.android) {
-    await MonitorService.configure();
+    await MonitorService.init();
     await AlarmService.ensureInit();
     _showRingPageWhileRinging();
   }

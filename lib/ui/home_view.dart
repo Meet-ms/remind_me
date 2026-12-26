@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../engine/calendar.dart';
+import '../engine/history.dart';
+import '../engine/reminder_order.dart';
 import '../models/condition.dart';
 import '../models/reminder.dart';
 import '../models/trigger_record.dart';
@@ -12,9 +14,14 @@ import 'week_calendar.dart';
 import 'widgets/app_scaffold.dart';
 import 'widgets/circle_button.dart';
 import 'widgets/folder_tabs.dart';
+import 'widgets/spark_border.dart';
 
 /// What to open the editor with for a new item.
 typedef NewItem = ({Delivery delivery, ConditionType? trigger, DateTime? date});
+
+/// The tray holding the Create button and the trigger shortcuts.
+@visibleForTesting
+const createBarKey = Key('create-bar');
 
 /// The home screen's layout. It only shows what it is given and reports what
 /// the user does.
@@ -23,6 +30,7 @@ class HomeView extends StatefulWidget {
     super.key,
     required this.reminders,
     required this.history,
+    this.historyStartedAt,
     required this.loaded,
     required this.onCreate,
     required this.onOpen,
@@ -36,6 +44,10 @@ class HomeView extends StatefulWidget {
 
   final List<Reminder> reminders;
   final List<TriggerRecord> history;
+
+  /// When history recording began or was last cleared. Until it is known, no
+  /// time is listed as missed.
+  final DateTime? historyStartedAt;
   final bool loaded;
   final ValueChanged<NewItem> onCreate;
   final ValueChanged<Reminder> onOpen;
@@ -120,6 +132,11 @@ class _HomeViewState extends State<HomeView>
     final palette = AppPalette.of(context);
     final now = widget.clock();
     final weekStart = _weekStart ?? weekStartOf(now);
+    final recordedSince = completeSince(
+      widget.history,
+      widget.historyStartedAt,
+      now,
+    );
     final entries = [
       for (final day in daysOfWeek(weekStart))
         entriesOn(
@@ -127,6 +144,7 @@ class _HomeViewState extends State<HomeView>
           reminders: widget.reminders,
           history: widget.history,
           now: now,
+          recordedSince: recordedSince,
         ),
     ];
 
@@ -171,11 +189,6 @@ class _HomeViewState extends State<HomeView>
                         entries: entries,
                         today: now,
                         dayKeys: _dayKeys,
-                        hasUndated: widget.reminders.any(
-                          (r) =>
-                              r.enabled &&
-                              !r.conditions.any((c) => c is TimeCondition),
-                        ),
                         onAdd: (date) => widget.onCreate((
                           delivery: _tab,
                           trigger: ConditionType.time,
@@ -214,7 +227,10 @@ class _HomeViewState extends State<HomeView>
 
   Widget _list(BuildContext context, DateTime now) {
     final theme = Theme.of(context);
-    final items = widget.reminders.where((r) => r.delivery == _tab).toList();
+    final items = listOrder(
+      widget.reminders.where((r) => r.delivery == _tab),
+      widget.history,
+    );
     final isAlarm = _tab == Delivery.alarm;
     final active = items.where((r) => r.enabled).length;
 
@@ -337,26 +353,59 @@ class _CreateBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final palette = AppPalette.of(context);
     return Container(
+      key: createBarKey,
       padding: const EdgeInsets.all(6),
       decoration: ShapeDecoration(
-        color: theme.colorScheme.surface,
+        color: palette.tray,
         shape: const StadiumBorder(),
       ),
       child: Row(
         children: [
           Expanded(
-            child: TextButton(
-              style: TextButton.styleFrom(
-                padding: const EdgeInsets.symmetric(horizontal: 4),
-              ),
-              onPressed: () => _create(null),
-              // Shrinks rather than cutting the word off on narrow screens.
-              child: const FittedBox(
-                fit: BoxFit.scaleDown,
-                child: Row(
-                  spacing: 4,
-                  children: [Icon(Icons.add, size: 18), Text('Create')],
+            child: Padding(
+              padding: const EdgeInsets.only(right: 6),
+              child: TextButton(
+                style: TextButton.styleFrom(
+                  backgroundColor: theme.colorScheme.surface,
+                  foregroundColor: theme.colorScheme.onSurface,
+                  shape: const StadiumBorder(),
+                  elevation: raisedElevation,
+                  shadowColor: palette.shadow,
+                  surfaceTintColor: Colors.transparent,
+                  // The content below sets the size, so the spark runs
+                  // exactly along the edge. The touch area stays 48 high.
+                  padding: EdgeInsets.zero,
+                  minimumSize: Size.zero,
+                ),
+                onPressed: () => _create(null),
+                child: SparkBorder(
+                  sparkColor: palette.spark,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(
+                      minWidth: double.infinity,
+                      minHeight: 40,
+                    ),
+                    child: const Align(
+                      heightFactor: 1,
+                      child: Padding(
+                        padding: EdgeInsets.symmetric(horizontal: 8),
+                        // Shrinks rather than cutting the word off on narrow
+                        // screens.
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Row(
+                            spacing: 4,
+                            children: [
+                              Icon(Icons.add, size: 18),
+                              Text('Create'),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
                 ),
               ),
             ),
@@ -365,8 +414,9 @@ class _CreateBar extends StatelessWidget {
             CircleButton(
               icon: iconFor(type),
               tooltip: 'New with ${labelFor(type)}',
-              color: AppPalette.of(context).forTrigger(type),
+              color: palette.forTrigger(type),
               size: 40,
+              shadow: palette.shadow,
               onPressed: () => _create(type),
             ),
         ],

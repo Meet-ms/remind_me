@@ -14,6 +14,9 @@ class AppPalette extends ThemeExtension<AppPalette> {
     required this.location,
     required this.wifi,
     required this.battery,
+    required this.spark,
+    required this.tray,
+    required this.shadow,
   });
 
   static const light = AppPalette(
@@ -23,6 +26,9 @@ class AppPalette extends ThemeExtension<AppPalette> {
     location: Color(0xFFFBE7A1),
     wifi: Color(0xFFFBC4B4),
     battery: Color(0xFFC5EFD8),
+    spark: Color(0xFF1FB386),
+    tray: Color(0xFFE4EBEA),
+    shadow: Color(0x40000000),
   );
 
   static const dark = AppPalette(
@@ -32,6 +38,9 @@ class AppPalette extends ThemeExtension<AppPalette> {
     location: Color(0xFF54471A),
     wifi: Color(0xFF5C3128),
     battery: Color(0xFF1F4A37),
+    spark: Color(0xFF6FF2C6),
+    tray: Color(0xFF0B1012),
+    shadow: Color(0x99000000),
   );
 
   static AppPalette of(BuildContext context) =>
@@ -47,6 +56,16 @@ class AppPalette extends ThemeExtension<AppPalette> {
   final Color location;
   final Color wifi;
   final Color battery;
+
+  /// The light that runs along the Create button's border.
+  final Color spark;
+
+  /// Behind the Create bar's buttons: a shade darker than [panel], so the
+  /// buttons stand out raised from it.
+  final Color tray;
+
+  /// The shadow of raised buttons.
+  final Color shadow;
 
   Color forTrigger(ConditionType? type) => switch (type) {
     ConditionType.time || null => time,

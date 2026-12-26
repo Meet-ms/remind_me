@@ -274,6 +274,8 @@ flutter build ios --dart-define-from-file=dart_defines.json
 | The map says it is not configured | Check `dart_defines.json`, and that `launch.json` or your command passes it. Then stop and run again. |
 | The build fails after pulling new code | Run `flutter clean`, then `flutter pub get`, and run again. |
 | Android reminders arrive late | Allow the notification, alarm and location permissions the app asks for, and exempt the app from battery optimisation in the phone's settings. |
+| The Android monitoring notification says "needs location" | Location or Wi-Fi reminders can't work. Turn on Location in quick settings, and allow Remind Me location "All the time". Android only shows the Wi-Fi network name to apps that can use location. |
+| Android monitoring doesn't come back after a restart | Unlock the phone once after it starts. On Xiaomi, Redmi, POCO, Oppo, Realme, Vivo, OnePlus, Huawei and some Samsung phones, also turn on "Autostart" (or "Allow background activity") for Remind Me in the phone's settings. A force-stopped app stays stopped until you open it. |
 
 ## More
 

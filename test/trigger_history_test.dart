@@ -40,6 +40,36 @@ void main() {
     expect(await store.load(), isEmpty);
   });
 
+  test('notes when recording started, and restarts it on clear', () async {
+    final before = DateTime.now().millisecondsSinceEpoch;
+    final started = await store.startedAt();
+    expect(started.millisecondsSinceEpoch, greaterThanOrEqualTo(before));
+    expect(await store.startedAt(), started);
+
+    await Future<void>.delayed(const Duration(milliseconds: 5));
+    await store.clear();
+    expect((await store.startedAt()).isAfter(started), isTrue);
+  });
+
+  test('keeps a start saved by an earlier run', () async {
+    final earlier = DateTime(2026, 12, 1);
+    SharedPreferences.setMockInitialValues({
+      'trigger_history_started': earlier.millisecondsSinceEpoch,
+    });
+    expect(await store.startedAt(), earlier);
+  });
+
+  test('records what iOS delivered on its own, once', () async {
+    SharedPreferences.setMockInitialValues({
+      'ios_history_plan': jsonEncode([
+        {..._record(hourAgo).toJson(), 'repeat': 'none'},
+      ]),
+    });
+    await IosTimeScheduler.recordDeliveries();
+    await IosTimeScheduler.recordDeliveries();
+    expect(await store.load(), hasLength(1));
+  });
+
   test('records what iOS delivered since the last scheduling, once', () async {
     SharedPreferences.setMockInitialValues({
       'ios_history_plan': jsonEncode([

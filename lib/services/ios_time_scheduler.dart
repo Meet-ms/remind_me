@@ -27,15 +27,30 @@ class IosTimeScheduler {
     }
   }
 
+  /// Adds to history what iOS has delivered since the last scheduling, so the
+  /// calendar doesn't list it as missed. Safe to repeat.
+  static Future<void> recordDeliveries() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.reload();
+      await _recordDeliveries(prefs, DateTime.now());
+    } catch (e, st) {
+      AppLog.log('time', 'recording iOS deliveries failed: $e\n$st');
+    }
+  }
+
+  // iOS does not say what it delivered, so it is worked out from what was
+  // scheduled last time.
+  static Future<void> _recordDeliveries(
+    SharedPreferences prefs,
+    DateTime now,
+  ) => TriggerHistoryStore().add(_delivered(prefs.getString(_historyKey), now));
+
   static Future<void> _sync(List<Reminder> reminders) async {
     final now = DateTime.now();
     final prefs = await SharedPreferences.getInstance();
     await prefs.reload();
-    // iOS does not say what it delivered, so it is worked out from what was
-    // scheduled last time.
-    await TriggerHistoryStore().add(
-      _delivered(prefs.getString(_historyKey), now),
-    );
+    await _recordDeliveries(prefs, now);
     final done = deliveredOneTimes(
       _decodeDue(prefs.getString(_oneTimeKey)),
       reminders,

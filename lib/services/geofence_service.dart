@@ -1,3 +1,5 @@
+import 'dart:ui';
+
 import 'package:flutter/foundation.dart';
 import 'package:native_geofence/native_geofence.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -5,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../models/condition.dart';
 import '../models/reminder.dart';
 import 'app_log.dart';
+import 'background_service.dart';
 import 'evaluation_service.dart';
 import 'geofence_state_store.dart';
 import 'sensor_service.dart';
@@ -15,9 +18,13 @@ const reliableGeofenceRadius = 100.0;
 
 /// Called by the OS when a registered geofence is entered or exited, even if
 /// the app is not running. Records the new state and re-evaluates reminders.
+/// On Android it also starts the monitoring service if that is not running.
 @pragma('vm:entry-point')
 Future<void> geofenceTriggered(GeofenceCallbackParams params) async {
   AppLog.source = 'geofence';
+  // Plugins this callback reaches, such as the background service, need it
+  // in this isolate.
+  DartPluginRegistrant.ensureInitialized();
   final inside = params.event != GeofenceEvent.exit;
   AppLog.log(
     'geofence',
@@ -28,6 +35,10 @@ Future<void> geofenceTriggered(GeofenceCallbackParams params) async {
   for (final g in params.geofences) {
     await store.set(g.id, inside);
   }
+  // Started now, while Android still allows it after the event. A service
+  // started here evaluates on start, so a pass here too could deliver the
+  // same reminder twice.
+  if (await MonitorService.startAfterGeofenceEvent()) return;
   try {
     await runEvaluationPass(reason: 'geofence-${params.event.name}');
   } catch (e, st) {
