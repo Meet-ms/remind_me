@@ -1,6 +1,7 @@
 import 'dart:convert';
-import 'dart:ui' show Color;
 
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_timezone/flutter_timezone.dart';
 import 'package:timezone/data/latest_all.dart' as tz_data;
@@ -13,6 +14,7 @@ import '../models/reminder.dart';
 import '../models/reminder_sound.dart';
 import '../models/tracked_session.dart';
 import '../utils/stable_hash.dart';
+import 'app_log.dart';
 import 'sound_settings_store.dart';
 import 'tracking_recorder.dart';
 
@@ -515,19 +517,23 @@ class NotificationService {
     }
   }
 
-  /// Schedules a time reminder with iOS ahead of time.
-  Future<void> schedulePlanned(PlannedNotification p) async {
+  /// Schedules a time reminder with the OS ahead of time. On Android an exact
+  /// alarm needs the "Alarms & reminders" permission; without it the
+  /// notification may come a few minutes late.
+  Future<void> schedulePlanned(PlannedDelivery p) async {
     await init();
     final r = p.reminder;
     final payload = _Payload.of(r);
     final sound = await SoundSettingsStore().load(r.delivery);
-    await _plugin.zonedSchedule(
+    final at = tz.TZDateTime.from(p.at, await _localZone());
+
+    Future<void> schedule(AndroidScheduleMode mode) => _plugin.zonedSchedule(
       id: idFor(p.key),
       title: r.title,
       body: r.note.isEmpty ? 'Reminder triggered' : r.note,
-      scheduledDate: tz.TZDateTime.from(p.at, await _localZone()),
+      scheduledDate: at,
       notificationDetails: _details(sound, offerTrack: payload.offersTrack),
-      androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
+      androidScheduleMode: mode,
       matchDateTimeComponents: switch (p.repeat) {
         PlanRepeat.none => null,
         PlanRepeat.daily => DateTimeComponents.time,
@@ -535,6 +541,27 @@ class NotificationService {
       },
       payload: payload.encode(),
     );
+
+    try {
+      await schedule(AndroidScheduleMode.exactAllowWhileIdle);
+    } on PlatformException catch (e) {
+      if (defaultTargetPlatform != TargetPlatform.android) rethrow;
+      AppLog.log('time', 'exact alarms not allowed (${e.code}); inexact');
+      await schedule(AndroidScheduleMode.inexactAllowWhileIdle);
+    }
+  }
+
+  /// The ids of the notifications scheduled and not delivered yet. Repeating
+  /// ones stay scheduled after each delivery.
+  Future<Set<int>> pendingIds() async {
+    await init();
+    return {for (final n in await _plugin.pendingNotificationRequests()) n.id};
+  }
+
+  /// Removes the notification [id], whether it is pending or shown.
+  Future<void> cancel(int id) async {
+    await init();
+    await _plugin.cancel(id: id);
   }
 
   /// Looked up each time, as the user may have travelled since.

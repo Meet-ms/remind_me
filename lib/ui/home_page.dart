@@ -14,12 +14,12 @@ import '../services/background_service.dart';
 import '../services/app_log.dart';
 import '../services/evaluation_service.dart';
 import '../services/geofence_service.dart';
-import '../services/ios_time_scheduler.dart';
 import '../services/notification_service.dart';
 import '../services/permission_service.dart';
 import '../services/reminder_store.dart';
 import '../services/sensor_service.dart';
 import '../services/session_store.dart';
+import '../services/time_scheduler.dart';
 import '../services/tracking_recorder.dart';
 import '../services/tracking_service.dart';
 import '../services/trigger_history_store.dart';
@@ -132,8 +132,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     );
     final missing =
         needsLocation && !await PermissionService.hasBackgroundLocation();
-    // So the calendar doesn't list what iOS delivered as missed.
-    if (_isIos) await IosTimeScheduler.recordDeliveries();
+    // So the calendar doesn't list what the OS delivered as missed.
+    await TimeScheduler.recordDeliveries();
     final historyStore = TriggerHistoryStore();
     final history = await historyStore.load();
     final historyStartedAt = await historyStore.startedAt();

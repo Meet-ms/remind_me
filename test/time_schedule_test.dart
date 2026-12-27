@@ -111,6 +111,171 @@ void main() {
     );
   });
 
+  group('Android alarms', () {
+    test('a one-time alarm is planned once, however far away', () {
+      final p = planTimeAlarms([
+        _r([
+          TimeCondition(startMinutes: 540, date: DateTime(2026, 6, 1)),
+        ], repeat: false),
+      ], monday10).single;
+      expect(p.at, DateTime(2026, 6, 1, 9));
+      expect(p.repeat, PlanRepeat.none);
+    });
+
+    test('a repeating alarm is planned once per ring for the coming days', () {
+      final plan = planTimeAlarms([
+        _r(const [nine]),
+      ], monday10);
+      expect(plan, hasLength(alarmPlanDays));
+      expect(plan.first.at, DateTime(2026, 1, 6, 9));
+      expect(plan.last.at, DateTime(2026, 1, 13, 9));
+      expect(plan.every((p) => p.repeat == PlanRepeat.none), isTrue);
+      expect({for (final p in plan) p.key}, hasLength(plan.length));
+    });
+
+    test('a weekly alarm still has its next ring planned', () {
+      final plan = planTimeAlarms([
+        _r(const [
+          TimeCondition(startMinutes: 540, weekdays: {1}),
+        ]),
+      ], monday10);
+      // This Monday's start has passed; the next is within the days ahead.
+      expect(plan.map((p) => p.at), [DateTime(2026, 1, 12, 9)]);
+    });
+
+    test('reminders due at the same minute each get their alarm', () {
+      final plan = planTimeAlarms([
+        _r(const [nine], id: 'a', repeat: false),
+        _r(const [nine], id: 'b', repeat: false),
+      ], monday10);
+      expect(plan.map((p) => p.reminder.id), ['a', 'b']);
+      expect(plan.first.key, isNot(plan.last.key));
+    });
+
+    test('stays within the limit, soonest first', () {
+      final plan = planTimeAlarms([
+        for (var i = 0; i < 10; i++) _r(const [nine], id: 'daily$i'),
+      ], monday10);
+      expect(plan, hasLength(maxPlannedAlarms));
+      expect(plan.first.at, DateTime(2026, 1, 6, 9));
+      for (var i = 1; i < plan.length; i++) {
+        expect(plan[i].at.isBefore(plan[i - 1].at), isFalse);
+      }
+    });
+
+    test('ignores disabled and mixed reminders', () {
+      expect(
+        planTimeAlarms([
+          _r(const [nine], enabled: false),
+          _r(const [nine, BatteryCondition()]),
+        ], monday10),
+        isEmpty,
+      );
+    });
+  });
+
+  group('wake-ups', () {
+    const place = LocationCondition(latitude: 1, longitude: 2);
+
+    test('wake the service when a mixed reminder\'s time starts', () {
+      expect(
+        nextTimeWake([
+          _r(const [noon, place]),
+        ], monday10),
+        DateTime(2026, 1, 5, 12),
+      );
+      // Nine has passed today.
+      expect(
+        nextTimeWake([
+          _r(const [nine, place], combinator: Combinator.any),
+        ], monday10),
+        DateTime(2026, 1, 6, 9),
+      );
+    });
+
+    test('the soonest start wins', () {
+      expect(
+        nextTimeWake([
+          _r(const [nine, place], id: 'a'),
+          _r(const [noon, place], id: 'b'),
+        ], monday10),
+        DateTime(2026, 1, 5, 12),
+      );
+    });
+
+    test('skip what the OS delivers, but not what it refused', () {
+      final timeOnly = _r(const [noon]);
+      expect(nextTimeWake([timeOnly], monday10, handedOver: {'1'}), isNull);
+      expect(nextTimeWake([timeOnly], monday10), DateTime(2026, 1, 5, 12));
+      // A mixed one is checked by the service whatever the OS holds.
+      expect(
+        nextTimeWake(
+          [
+            _r(const [noon, place]),
+          ],
+          monday10,
+          handedOver: {'1'},
+        ),
+        DateTime(2026, 1, 5, 12),
+      );
+    });
+
+    test('follow weekdays and dates', () {
+      const wednesday = TimeCondition(startMinutes: 540, weekdays: {3});
+      expect(
+        nextTimeWake([
+          _r(const [wednesday, place]),
+        ], monday10),
+        DateTime(2026, 1, 7, 9),
+      );
+      // Only Mondays, and this one's start has passed: next week.
+      const monday = TimeCondition(startMinutes: 540, weekdays: {1});
+      expect(
+        nextTimeWake([
+          _r(const [monday, place]),
+        ], monday10),
+        DateTime(2026, 1, 12, 9),
+      );
+      final later = TimeCondition(startMinutes: 540, date: DateTime(2026, 3));
+      expect(
+        nextTimeWake([
+          _r([later, place]),
+        ], monday10),
+        DateTime(2026, 3, 1, 9),
+      );
+      final past = TimeCondition(startMinutes: 540, date: DateTime(2025));
+      expect(
+        nextTimeWake([
+          _r([past, place]),
+        ], monday10),
+        isNull,
+      );
+    });
+
+    test('none for disabled reminders or ones without a time', () {
+      expect(
+        nextTimeWake([
+          _r(const [noon, place], enabled: false),
+          _r(const [place, BatteryCondition()]),
+        ], monday10),
+        isNull,
+      );
+    });
+  });
+
+  test('the start of the time a reminder is due', () {
+    final daily = _r(const [nine]);
+    expect(lastStart(daily, monday10), DateTime(2026, 1, 5, 9));
+    expect(lastStart(daily, DateTime(2026, 1, 5, 9)), DateTime(2026, 1, 5, 9));
+    // Before today's start: yesterday's.
+    expect(lastStart(daily, DateTime(2026, 1, 5, 8)), DateTime(2026, 1, 4, 9));
+    final once = _r([
+      TimeCondition(startMinutes: 540, date: DateTime(2026, 1, 5)),
+    ], repeat: false);
+    expect(lastStart(once, monday10), DateTime(2026, 1, 5, 9));
+    expect(lastStart(once, DateTime(2026, 1, 5, 8)), isNull);
+  });
+
   test('detects delivered one-time reminders, but not edited ones', () {
     final r = _r(const [nine], repeat: false);
     final at = DateTime(2026, 1, 5, 9);

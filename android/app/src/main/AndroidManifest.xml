@@ -22,7 +22,7 @@
     <uses-permission android:name="android.permission.ACTIVITY_RECOGNITION"/>
     <application
         android:label="Remind Me"
-        android:name="${applicationName}"
+        android:name=".MainApplication"
         android:icon="@mipmap/ic_launcher">
         <activity
             android:name=".MainActivity"
@@ -61,6 +61,11 @@
         <receiver
             android:name="id.flutter.flutter_background_service.BootReceiver"
             tools:node="remove"/>
+        <!-- Wakes the monitoring service when a time trigger starts while
+             the phone sleeps (TimeWake.kt). -->
+        <receiver
+            android:name=".TimeWakeReceiver"
+            android:exported="false"/>
         <receiver
             android:name=".MonitorBootReceiver"
             android:exported="false">

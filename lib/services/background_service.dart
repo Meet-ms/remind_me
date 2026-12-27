@@ -9,22 +9,28 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../engine/geofence_tracker.dart';
 import '../engine/monitoring_status.dart';
 import '../engine/service_plan.dart';
+import '../engine/time_schedule.dart';
 import '../models/reminder.dart';
 import '../models/tracked_session.dart';
 import 'app_log.dart';
 import 'evaluation_service.dart';
 import 'ios_refresh_service.dart';
-import 'ios_time_scheduler.dart';
 import 'location_monitor.dart';
 import 'notification_service.dart';
 import 'permission_service.dart';
 import 'reminder_store.dart';
 import 'session_store.dart';
+import 'time_scheduler.dart';
 import 'tracking_prefs.dart';
 import 'tracking_recorder.dart';
 import 'tracking_service.dart';
 
 const _checkInterval = Duration(seconds: 60);
+
+/// Sent to `TimeWake.kt` with the time (`at`, ms since the epoch, or null)
+/// at which Android is to wake this service, and received from it then.
+const scheduleTimeWakeMethod = 'scheduleTimeWake';
+const timeWakeMethod = 'timeWake';
 
 @pragma('vm:entry-point')
 Future<void> onServiceStart(ServiceInstance service) async {
@@ -50,6 +56,7 @@ Future<void> onServiceStart(ServiceInstance service) async {
     if (service is AndroidServiceInstance) {
       await service.setAutoStartOnBootMode(false);
     }
+    service.invoke(scheduleTimeWakeMethod, {'at': null});
     await service.stopSelf();
     return;
   }
@@ -81,19 +88,50 @@ Future<void> onServiceStart(ServiceInstance service) async {
     },
   );
 
+  // Android pauses this service while the phone sleeps (Doze), so it has the
+  // system wake it when a time trigger the OS doesn't deliver by itself
+  // starts. Sent only when it changes.
+  DateTime? wakeAt;
+  var wakeSent = false;
+  Future<void> planWake(List<Reminder> reminders) async {
+    final at = nextTimeWake(
+      reminders,
+      DateTime.now(),
+      handedOver: await TimeScheduler.handedOver(),
+    );
+    if (wakeSent && at == wakeAt) return;
+    service.invoke(scheduleTimeWakeMethod, {'at': at?.millisecondsSinceEpoch});
+    wakeAt = at;
+    wakeSent = true;
+    AppLog.log(
+      'time',
+      at == null ? 'no wake-up needed' : 'wake-up set for ${at.toLocal()}',
+    );
+  }
+
   var running = false;
+  String? again;
   Future<void> tick(String reason) async {
-    if (running) return;
+    if (running) {
+      // Run once more afterwards, as this one may come too late for it.
+      again = reason;
+      return;
+    }
     running = true;
     try {
       final reminders = await runEvaluationPass(reason: reason);
       await showStatus(reminders);
       await locationMonitor.update(reminders);
+      await planWake(reminders);
       service.invoke('updated');
     } catch (e, st) {
       AppLog.log('service', 'tick ($reason) failed: $e\n$st');
     } finally {
       running = false;
+      if (again case final next?) {
+        again = null;
+        unawaited(tick(next));
+      }
     }
   }
 
@@ -129,6 +167,7 @@ Future<void> onServiceStart(ServiceInstance service) async {
           await service.setAutoStartOnBootMode(false);
         }
         await locationMonitor.stop();
+        service.invoke(scheduleTimeWakeMethod, {'at': null});
         await service.stopSelf();
         return;
       }
@@ -197,9 +236,11 @@ Future<void> onServiceStart(ServiceInstance service) async {
     await recorder.stop(SessionEnd.stopped);
     await locationSwitch?.cancel();
     await locationMonitor.stop();
+    service.invoke(scheduleTimeWakeMethod, {'at': null});
     await service.stopSelf();
   });
   service.on('evaluate').listen((_) => tick('service-evaluate-request'));
+  service.on(timeWakeMethod).listen((_) => tick('time-wake'));
   service.on('startTracking').listen((_) async {
     final request = await TrackingRequestStore().take(DateTime.now());
     if (request != null) await startTracking(request);
@@ -314,11 +355,14 @@ class MonitorService {
     // iOS has no equivalent background process: time reminders are scheduled
     // ahead, and the rest relies on region events and background refresh.
     if (defaultTargetPlatform == TargetPlatform.iOS) {
-      await IosTimeScheduler.sync(reminders);
+      await TimeScheduler.sync(reminders);
       await IosRefreshService.sync(reminders);
       return;
     }
     if (defaultTargetPlatform != TargetPlatform.android) return;
+    // Android holds the service back while the phone sleeps, so time-only
+    // reminders are scheduled ahead too.
+    await TimeScheduler.sync(reminders);
     final plan = ServicePlan(reminders, tracking: await _isTracking());
     final withLocation = plan.locationType(
       await locationAccess(),

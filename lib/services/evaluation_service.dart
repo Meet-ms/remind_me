@@ -12,19 +12,22 @@ import '../models/trigger_record.dart';
 import 'alarm_service.dart';
 import 'app_log.dart';
 import 'geofence_service.dart';
-import 'ios_time_scheduler.dart';
 import 'notification_service.dart';
 import 'reminder_store.dart';
 import 'sensor_service.dart';
 import 'session_store.dart';
+import 'time_scheduler.dart';
 import 'tracking_prefs.dart';
 import 'trigger_history_store.dart';
 
 bool get _isIos => defaultTargetPlatform == TargetPlatform.iOS;
 
-/// Whether the OS shows the notification of [r] by itself (see
-/// [IosTimeScheduler]), so delivering it here would show it twice.
-bool isDeliveredByOs(Reminder r) => _isIos && r.isTimeOnly;
+/// Whether the OS delivered [r] by itself (see [TimeScheduler]), so
+/// delivering it here would show it twice. iOS is handed every time-only
+/// reminder; on Android, [byOs] names those it delivered this time (see
+/// [TimeScheduler.deliveredByOs]), as one Android refused is delivered here.
+bool isDeliveredByOs(Reminder r, {Set<String> byOs = const {}}) =>
+    r.isTimeOnly && (_isIos || byOs.contains(r.id));
 
 /// iOS may not let an alarm ring with the app closed, so a notification is
 /// shown there instead.
@@ -32,9 +35,11 @@ Future<void> deliver(Reminder r) => r.delivery == Delivery.alarm && !_isIos
     ? AlarmService.ring(r)
     : NotificationService.instance.show(r);
 
-/// Stops anything still showing or pending for [r] (deleted/disabled).
+/// Stops anything still showing or pending for [r] (deleted/disabled), and
+/// takes back what was handed to the OS ahead of time.
 Future<void> dismissDelivery(Reminder r) async {
   await NotificationService.instance.cancelFor(r.id);
+  await TimeScheduler.cancelFor(r.id);
   if (!_isIos) await AlarmService.stop(r.id);
 }
 
@@ -96,22 +101,30 @@ Future<List<Reminder>> _evaluate(String reason) async {
     );
     _logPass(reason, reminders, result, snapshot, needed);
 
+    final byOs = _isIos
+        ? const <String>{}
+        : await TimeScheduler.deliveredByOs(result.fired, snapshot.now);
     for (final r in result.fired) {
-      if (isDeliveredByOs(r)) continue;
-      try {
-        await deliver(r);
-        AppLog.log(tag, 'delivered "${r.title}" via ${r.delivery.name}');
-        await TriggerHistoryStore().add([
-          TriggerRecord(
-            id: r.id,
-            title: r.title,
-            delivery: r.delivery,
-            at: DateTime.now(),
-          ),
-        ]);
-      } catch (e, st) {
-        AppLog.log(tag, 'delivery of "${r.title}" FAILED: $e\n$st');
-        rethrow;
+      if (isDeliveredByOs(r, byOs: byOs)) {
+        if (!_isIos) {
+          AppLog.log(tag, '"${r.title}" was delivered by Android itself');
+        }
+      } else {
+        try {
+          await deliver(r);
+          AppLog.log(tag, 'delivered "${r.title}" via ${r.delivery.name}');
+          await TriggerHistoryStore().add([
+            TriggerRecord(
+              id: r.id,
+              title: r.title,
+              delivery: r.delivery,
+              at: DateTime.now(),
+            ),
+          ]);
+        } catch (e, st) {
+          AppLog.log(tag, 'delivery of "${r.title}" FAILED: $e\n$st');
+          rethrow;
+        }
       }
       // A notification has its own Track button; an alarm doesn't.
       if (r.activity case final plan?
@@ -126,8 +139,9 @@ Future<List<Reminder>> _evaluate(String reason) async {
     if (result.fired.any((r) => !r.repeat)) {
       await GeofenceService.sync(merged);
     }
-    // Tops up reminders whose notifications are planned one by one.
-    if (_isIos) await IosTimeScheduler.sync(merged);
+    // Tops up reminders planned one by one, and switches off one-time ones
+    // the OS delivered.
+    await TimeScheduler.sync(merged);
     AppLog.log(tag, 'pass ($reason) done in ${clock.elapsedMilliseconds} ms');
     return merged;
   } catch (e, st) {
@@ -161,8 +175,8 @@ Future<void> _offerWorkoutTracking(
 ) async {
   if (!reminders.any((r) => r.activity?.kind == ActivityKind.workout)) return;
   try {
-    // So times iOS delivered with the app closed count as going off.
-    if (_isIos) await IosTimeScheduler.recordDeliveries();
+    // So times the OS delivered with the app closed count as going off.
+    await TimeScheduler.recordDeliveries();
     final store = ActivityPromptStore();
     final due = dueWorkoutPrompts(
       reminders,

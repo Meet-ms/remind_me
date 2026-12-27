@@ -34,6 +34,7 @@ Future<Condition?> showConditionEditor(
       MaterialPageRoute(
         builder: (_) => MapPickerPage(
           initial: initial is LocationCondition ? initial : null,
+          minRadius: minTriggerRadius,
         ),
       ),
     );

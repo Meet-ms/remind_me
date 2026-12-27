@@ -2,6 +2,59 @@
 
 Record of what has been developed so far. Newest first. Update this file with each change.
 
+## [Unreleased] – 2026-12-27 · Time reminders that ring in Doze, and a 200 m minimum for places
+
+Android, plus the location minimum on both platforms. iOS already handed time reminders to the system; that part is unchanged.
+
+**Why:** a "5 pm" alarm didn't ring on a phone in Doze. With Battery Saver on, Android froze the background service's once-a-minute check from 16:48 to 17:09, so the 17:00–17:05 window passed unseen. Nothing had been handed to the system ahead of time.
+
+### Changed
+- **Android hands time-only reminders to the system ahead of time**, as iOS already did (`TimeScheduler`, `lib/services/time_scheduler.dart`), so they go off even if the app is frozen, swiped away or killed.
+  - Alarms are set with the alarm plugin as system alarm clocks. Android leaves Doze for them, and won't enter deep Doze while one is less than about 30 minutes away.
+  - Notifications are scheduled exactly (`exactAllowWhileIdle`). If exact alarms aren't allowed, they're scheduled inexactly instead of failing.
+  - Repeating reminders are planned up to 8 days ahead, and each reminder's next time is always planned. At most 40 alarms are planned, because the alarm plugin re-sets every alarm each time the app starts.
+  - The plan is refreshed after every check and whenever reminders change. Unchanged entries the system still holds aren't set again. Entries that are no longer wanted are taken back; an alarm whose time has already come is left to ring.
+  - After the app starts, every notification is set again once. Force-stopping the app, by the user or a phone's battery saver, deletes them from Android, but the notification plugin still lists them. The alarm plugin re-arms its alarms itself when the app starts.
+  - The app doesn't deliver again what Android already delivered. The trigger history records the planned time, and a one-time reminder switches itself off afterwards.
+  - Deleting or turning off a reminder also takes back what was handed to the system.
+- **Reminders that mix a time with another trigger** (for example "17:00–17:05 while on home Wi-Fi") wake the monitoring service when their time starts. The service sets one system wake-up for the next start (`setExactAndAllowWhileIdle`; inexact if exact alarms aren't allowed). `TimeWakeReceiver` then runs a check straight away. The wake-up is cancelled when the service stops.
+  - New `MainApplication` (`android:name` in the manifest), which passes the service's wake-up requests to `TimeWake.kt`. `TimeWakeReceiver` is not exported. No new permissions: `SCHEDULE_EXACT_ALARM` was already declared.
+- **Alarms missed while the phone was off ring when it starts again, however late** (`androidStaleAfter: null`).
+- **Location triggers of reminders are at least 200 m** (`minTriggerRadius`). Smaller geofences often report arriving or leaving late, or not at all.
+  - Saved triggers below 200 m are raised to 200 m when loaded. The map picker's radius slider starts at 200 m for triggers, and the default radius is 200 m.
+  - Workout places and drive destinations keep the 10 m minimum (`MapPickerPage.minRadius`).
+- Renamed `IosTimeScheduler` to `TimeScheduler` and `PlannedNotification` to `PlannedDelivery`. The saved plan's old keys are still read, so nothing is lost when updating.
+
+### Fixed
+- Two alarm reminders due in the same minute both ring. Before, the alarm plugin replaced the first with the second (`allowSameSecondScheduling`).
+- A check asked for while another one was running in the monitoring service was dropped; it now runs straight after.
+
+### Tests
+- New: `test/time_scheduler_test.dart`, covering:
+  - alarms and notifications handed over once, and again when changed or missing
+  - the inexact fallback
+  - taking back
+  - two alarms in the same minute
+  - not delivering twice, and one-time reminders switching off
+- New: `test/location_radius_test.dart` (raising saved triggers to 200 m) and `test/time_wake_test.dart` (manifest entries; the Kotlin and Dart wake-up messages match).
+- Extended: `test/time_schedule_test.dart` (alarm plan, wake-up times, last start) and `test/ios_triggers_test.dart` (Android deliveries; taking back notifications planned by older versions).
+- `flutter test`: 362 passing. `flutter analyze`: no issues.
+- Checked on the Android 11 emulator, screen off, app not exempt from battery optimisation:
+  - An alarm reminder rang at 18:42:00 by itself. The app's next check, 58 s later, logged it as delivered by Android and didn't ring it again. The plan moved on to the 8th day, and the next 7 days' alarms stayed armed.
+  - While that alarm was due, Android refused to enter deep Doze ("stopped at INACTIVE").
+  - Forced into deep Doze with only a mixed reminder (a time while the battery is above 50%), the wake-up ran a check at 18:53:00. It delivered the reminder 54 s before the service's next regular check, and set the next wake-up for the following day.
+
+### Limits
+- **A mixed reminder whose other trigger turns true in the middle of its time window** (Wi-Fi, battery, place) is still noticed by the once-a-minute check. In Doze this can be late, or missed for a short window. Exempting the app from battery optimisation avoids that.
+- **iOS can't wake the app at a set time**, so mixed reminders there still depend on the app running. Time-only reminders are unaffected.
+- **Battery Saver can turn location off while the screen is off** (on some phones), which delays location triggers whatever the radius.
+- Notifications missed while the phone was off are shown when it starts again.
+- **Not run on iOS**: this machine runs Windows. The radius change and the renames touch shared code; the iOS scheduling itself is unchanged and its tests pass.
+- Not yet checked on a phone.
+- Found while checking, not changed here:
+  - When the app's screen syncs at the moment a reminder turns true, the screen and the monitoring service can both deliver it, a few milliseconds apart. Both run a check and neither waits for the other. This was already the case before.
+  - On the emulator the alarm stopped ringing after 54 s. Nothing in the app or the alarm plugin stops a ring by itself (looping is on), and the emulator reported its audio output as stuck. Worth watching on a phone.
+
 ## [Unreleased] – 2026-12-26 · Tracking workouts and drives from reminders
 
 Android and iOS. Phone only: GPS and the phone's step counter, no smartwatch.

@@ -145,9 +145,16 @@ class Reminder {
     id: j['id'] as String,
     title: j['title'] as String,
     note: (j['note'] as String?) ?? '',
-    conditions: (j['conditions'] as List)
-        .map((c) => Condition.fromJson(Map<String, dynamic>.from(c as Map)))
-        .toList(),
+    conditions: [
+      for (final c in j['conditions'] as List)
+        switch (Condition.fromJson(Map<String, dynamic>.from(c as Map))) {
+          // Saved before the minimum was raised to [minTriggerRadius].
+          final LocationCondition place => place.withRadiusAtLeast(
+            minTriggerRadius,
+          ),
+          final other => other,
+        },
+    ],
     combinator: Combinator.values.byName(j['combinator'] as String),
     repeat: (j['repeat'] as bool?) ?? true,
     delivery:

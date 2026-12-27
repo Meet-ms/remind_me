@@ -8,11 +8,11 @@ import 'package:material_ui/material_ui.dart';
 import 'package:remind_me/models/condition.dart';
 import 'package:remind_me/models/reminder.dart';
 import 'package:remind_me/models/reminder_sound.dart';
-import 'package:remind_me/services/ios_time_scheduler.dart';
 import 'package:remind_me/services/notification_service.dart';
 import 'package:remind_me/services/reminder_store.dart';
 import 'package:remind_me/services/sound_picker.dart';
 import 'package:remind_me/services/sound_settings_store.dart';
+import 'package:remind_me/services/time_scheduler.dart';
 import 'package:remind_me/ui/settings_page.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -159,7 +159,7 @@ void main() {
       });
       await ReminderStore().save([r]);
 
-      await IosTimeScheduler.sync([r]);
+      await TimeScheduler.sync([r]);
 
       expect((await ReminderStore().load()).single.enabled, isFalse);
       expect(calls.where((c) => c.method == 'zonedSchedule'), isEmpty);

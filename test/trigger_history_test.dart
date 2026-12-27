@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:remind_me/models/reminder.dart';
 import 'package:remind_me/models/trigger_record.dart';
-import 'package:remind_me/services/ios_time_scheduler.dart';
+import 'package:remind_me/services/time_scheduler.dart';
 import 'package:remind_me/services/trigger_history_store.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -65,8 +65,8 @@ void main() {
         {..._record(hourAgo).toJson(), 'repeat': 'none'},
       ]),
     });
-    await IosTimeScheduler.recordDeliveries();
-    await IosTimeScheduler.recordDeliveries();
+    await TimeScheduler.recordDeliveries();
+    await TimeScheduler.recordDeliveries();
     expect(await store.load(), hasLength(1));
   });
 
@@ -76,8 +76,8 @@ void main() {
         {..._record(hourAgo).toJson(), 'repeat': 'none'},
       ]),
     });
-    await IosTimeScheduler.sync([]);
-    await IosTimeScheduler.sync([]);
+    await TimeScheduler.sync([]);
+    await TimeScheduler.sync([]);
     expect(await store.load(), hasLength(1));
   });
 }

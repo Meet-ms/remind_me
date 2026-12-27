@@ -15,6 +15,7 @@ import '../utils/geo.dart';
 
 // Shown until the user's own location is known.
 const _fallbackCenter = Geographic(lon: 72.8777, lat: 19.0760); // Mumbai
+const _maxRadius = 2000.0;
 
 /// Full-screen editor for a [LocationCondition]: pick the place on a map,
 /// search by name, set the radius and whether to trigger on arrive/leave.
@@ -24,6 +25,7 @@ class MapPickerPage extends StatefulWidget {
     this.initial,
     this.title = 'Choose location',
     this.askTrigger = true,
+    this.minRadius = minGeofenceRadius,
   });
   final LocationCondition? initial;
   final String title;
@@ -31,6 +33,10 @@ class MapPickerPage extends StatefulWidget {
   /// Whether to ask "When I arrive" or "When I leave". Without it the place
   /// is returned with [LocationTrigger.arrive], as for a workout place.
   final bool askTrigger;
+
+  /// The smallest radius offered, in metres: [minTriggerRadius] for a
+  /// reminder's location trigger.
+  final double minRadius;
 
   @override
   State<MapPickerPage> createState() => _MapPickerPageState();
@@ -64,7 +70,7 @@ class _MapPickerPageState extends State<MapPickerPage> {
       _label.text = i.label;
       if (i.label.isEmpty) _scheduleNameLookup();
     }
-    _radius = (i?.radiusMeters ?? 150).clamp(minGeofenceRadius, 2000);
+    _radius = (i?.radiusMeters ?? 150).clamp(widget.minRadius, _maxRadius);
     _trigger = i?.trigger ?? LocationTrigger.arrive;
     _loadStyle();
     if (i == null) _goToMyLocation(select: false);
@@ -434,9 +440,11 @@ class _MapPickerPageState extends State<MapPickerPage> {
                               tickMarkShape: SliderTickMarkShape.noTickMark,
                             ),
                             child: Slider(
-                              min: minGeofenceRadius,
-                              max: 2000,
-                              divisions: 199,
+                              min: widget.minRadius,
+                              max: _maxRadius,
+                              // Steps of 10 m.
+                              divisions: ((_maxRadius - widget.minRadius) / 10)
+                                  .round(),
                               value: _radius,
                               onChanged: (v) => setState(() => _radius = v),
                             ),

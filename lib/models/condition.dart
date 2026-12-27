@@ -145,11 +145,16 @@ class TimeCondition extends Condition {
 
 enum LocationTrigger { arrive, leave }
 
+/// The smallest radius of a reminder's location trigger. Geofences smaller
+/// than this often report arriving or leaving late, or not at all. Workout
+/// places and drive destinations may be smaller.
+const minTriggerRadius = 200.0;
+
 class LocationCondition extends Condition {
   const LocationCondition({
     required this.latitude,
     required this.longitude,
-    this.radiusMeters = 150,
+    this.radiusMeters = minTriggerRadius,
     this.trigger = LocationTrigger.arrive,
     this.label = '',
   });
@@ -162,6 +167,17 @@ class LocationCondition extends Condition {
 
   @override
   ConditionType get type => ConditionType.location;
+
+  /// This place with a radius of at least [min] metres.
+  LocationCondition withRadiusAtLeast(double min) => radiusMeters >= min
+      ? this
+      : LocationCondition(
+          latitude: latitude,
+          longitude: longitude,
+          radiusMeters: min,
+          trigger: trigger,
+          label: label,
+        );
 
   static double distanceMeters(
     double lat1,

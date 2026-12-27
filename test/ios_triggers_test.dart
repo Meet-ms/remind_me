@@ -8,7 +8,7 @@ import 'package:remind_me/models/condition.dart';
 import 'package:remind_me/models/reminder.dart';
 import 'package:remind_me/services/evaluation_service.dart';
 import 'package:remind_me/services/ios_refresh_service.dart';
-import 'package:remind_me/services/ios_time_scheduler.dart';
+import 'package:remind_me/services/time_scheduler.dart';
 import 'package:remind_me/services/notification_service.dart';
 import 'package:remind_me/services/reminder_store.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -67,10 +67,14 @@ void main() {
     expect(needed(_r(const [WifiCondition()], enabled: false)), isFalse);
   });
 
-  test('Android still delivers time-only reminders itself', () {
+  test('Android delivers time-only reminders itself unless the OS did', () {
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);
     expect(isDeliveredByOs(_r(const [_time])), isFalse);
+    expect(isDeliveredByOs(_r(const [_time]), byOs: {'1'}), isTrue);
+    expect(isDeliveredByOs(_r(const [_time]), byOs: {'2'}), isFalse);
+    // Only time-only reminders are handed to the OS.
+    expect(isDeliveredByOs(_r(const [_time, _place]), byOs: {'1'}), isFalse);
   });
 
   group('on iOS', () {
@@ -134,10 +138,10 @@ void main() {
     test(
       'a reminder is scheduled once and cancelled when turned off',
       () async {
-        await IosTimeScheduler.sync([
+        await TimeScheduler.sync([
           _r(const [_time]),
         ]);
-        await IosTimeScheduler.sync([
+        await TimeScheduler.sync([
           _r(const [_time]),
         ]);
         expect(pending, hasLength(1));
@@ -145,12 +149,23 @@ void main() {
         expect(args['timeZoneName'], 'Asia/Kolkata');
         expect(args['matchDateTimeComponents'], DateTimeComponents.time.index);
 
-        await IosTimeScheduler.sync([
+        await TimeScheduler.sync([
           _r(const [_time], enabled: false),
         ]);
         expect(pending, isEmpty);
       },
     );
+
+    test('notifications planned by an older version are taken back', () async {
+      SharedPreferences.setMockInitialValues({
+        'ios_planned_notifications': ['42'],
+      });
+      pending.add(42);
+      await TimeScheduler.sync([]);
+      expect(pending, isEmpty);
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getStringList('ios_planned_notifications'), isNull);
+    });
 
     test('a one-time reminder switches off after delivery', () async {
       final tomorrow = DateTime.now().add(const Duration(days: 1));
@@ -158,7 +173,7 @@ void main() {
         TimeCondition(startMinutes: 540, date: tomorrow),
       ], repeat: false);
       await ReminderStore().save([r]);
-      await IosTimeScheduler.sync([r]);
+      await TimeScheduler.sync([r]);
       expect(pending, hasLength(1));
       expect((await ReminderStore().load()).single.enabled, isTrue);
 
@@ -172,7 +187,7 @@ void main() {
         'ios_one_time_due',
         due.replaceFirst(RegExp(r'"at":\d+'), '"at":$past'),
       );
-      await IosTimeScheduler.sync([r]);
+      await TimeScheduler.sync([r]);
       final saved = (await ReminderStore().load()).single;
       expect(saved.enabled, isFalse);
       expect(saved.lastTriggeredAt!.millisecondsSinceEpoch, past);

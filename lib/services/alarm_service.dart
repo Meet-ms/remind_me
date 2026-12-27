@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:alarm/alarm.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/reminder.dart';
 import '../models/reminder_sound.dart';
@@ -17,22 +18,30 @@ class AlarmService {
 
   static int idFor(String reminderId) => stableHash(reminderId);
 
+  /// The alarm of [reminderId] at [at]: id [idFor] the reminder unless [id]
+  /// is given, as for alarms planned ahead (see `TimeScheduler`).
   static AlarmSettings settingsFor({
     required String reminderId,
     required String title,
     required String note,
     required ReminderSound sound,
     required DateTime at,
+    int? id,
   }) {
     final path = sound.path;
     final usable = !sound.isDefault && path != null && File(path).existsSync();
     return AlarmSettings(
-      id: idFor(reminderId),
+      id: id ?? idFor(reminderId),
       dateTime: at,
       assetAudioPath: usable ? path : null,
       loopAudio: true,
       vibrate: true,
       warningNotificationOnKill: false,
+      // Reminders due at the same time each keep their alarm.
+      allowSameSecondScheduling: true,
+      // An alarm due while the phone was off rings when it is back on,
+      // however late.
+      androidStaleAfter: null,
       androidFullScreenIntent: true,
       volumeSettings: VolumeSettings.fade(
         volume: 0.9,
@@ -66,10 +75,19 @@ class AlarmService {
     );
   }
 
-  /// Stops a ringing alarm and cancels any pending (snoozed) one.
+  /// Stops every alarm of [reminderId]: ringing, snoozed or planned ahead.
   static Future<void> stop(String reminderId) async {
     await ensureInit();
-    await Alarm.stop(idFor(reminderId));
+    // Another isolate may have set some since the plugin last read them.
+    await (await SharedPreferences.getInstance()).reload();
+    final ids = {
+      idFor(reminderId),
+      for (final a in await Alarm.getAlarms())
+        if (a.payload == reminderId) a.id,
+    };
+    for (final id in ids) {
+      await Alarm.stop(id);
+    }
   }
 
   /// Stops the alarm [settings] and re-arms it after the snooze duration.
